@@ -10,6 +10,36 @@ const ICONES_TOAST = { sucesso: CircleCheck, erro: CircleX, aviso: TriangleAlert
 const ICONES_BANNER = { conexao: WifiOff, aviso: TriangleAlert, info: Info };
 const DURACAO_TOAST_MS = 5000;
 
+/* ---- Campos com erro ----------------------------------------------------
+   Padrão do sistema: todo erro aparece como card no canto da tela (toast) e o
+   campo culpado fica com borda vermelha (aria-invalid="true", estilo em
+   Feedback.css). A marca some sozinha quando a pessoa edita o campo. */
+
+/* Texto do rótulo de um campo, para citar na mensagem ("Nome completo"). */
+function rotuloDoCampo(el) {
+    const texto = el.labels?.[0]?.textContent
+        || el.getAttribute("aria-label")
+        || el.closest(".field")?.querySelector("label")?.textContent
+        || el.getAttribute("placeholder")
+        || el.name
+        || "campo";
+    return texto.replace(/\*/g, "").replace(/\(.*?obrigat.*?\)/i, "").trim();
+}
+
+function marcarCampo(el) {
+    el.setAttribute("aria-invalid", "true");
+    el.dataset.erroAuto = "1";
+}
+
+/* Aceita id, name, elemento ou lista deles. */
+function resolverCampos(alvos) {
+    return [].concat(alvos || []).map(a => {
+        if (!a) return null;
+        if (typeof a !== "string") return a;
+        return document.getElementById(a) || document.querySelector(`[name="${a}"]`);
+    }).filter(Boolean);
+}
+
 /* PROVIDER — fica em volta das rotas e expõe toast() e confirmar(). */
 export function FeedbackProvider({ children }) {
     const [toasts, setToasts] = useState([]);
@@ -31,13 +61,84 @@ export function FeedbackProvider({ children }) {
         new Promise(resolve => setConfirmacao({ titulo, mensagem, acao, resolve }))
     ), []);
 
+    /* Erro de validação de uma tela: marca o(s) campo(s) em vermelho, leva o
+       foco ao primeiro e mostra o card de erro. */
+    const erroCampo = useCallback((alvos, mensagem, titulo = "Confira os campos destacados") => {
+        const campos = resolverCampos(alvos);
+        campos.forEach(marcarCampo);
+        campos[0]?.focus({ preventScroll: false });
+        toast({ tipo: "erro", titulo, mensagem });
+    }, [toast]);
+
+    /* Erro devolvido pela API. Tenta achar o campo a destacar: primeiro pelo
+       mapa { idDoCampo: /padrão na mensagem/ } da tela; depois pelo nome entre
+       aspas que o backend costuma citar ("O campo 'nome' é obrigatório").
+       Sem campo identificado, mostra só o card. */
+    const erroDoServidor = useCallback((mensagem, mapa = {}, titulo = "Não foi possível salvar") => {
+        const texto = String(mensagem || "Tente novamente em instantes.");
+        let alvo = Object.keys(mapa).find(id => mapa[id].test(texto) && resolverCampos(id).length);
+        if (!alvo) {
+            const citado = texto.match(/['"]([a-z_]+)['"]/i)?.[1];
+            if (citado && resolverCampos(citado).length) alvo = citado;
+        }
+        if (alvo) erroCampo(alvo, texto, titulo);
+        else toast({ tipo: "erro", titulo, mensagem: texto });
+    }, [erroCampo, toast]);
+
+    /* Campos "required" do HTML: em vez do balão nativo do navegador
+       ("Preencha este campo"), o campo fica vermelho e o aviso vira um card. */
+    useEffect(() => {
+        let invalidos = [];
+        let agendado = null;
+
+        function aoInvalidar(e) {
+            const el = e.target;
+            if (!el.matches?.("input, select, textarea")) return;
+            e.preventDefault();
+            marcarCampo(el);
+            invalidos.push(el);
+            if (agendado) return;
+            agendado = setTimeout(() => {
+                const vazios = invalidos.filter(c => c.validity.valueMissing);
+                const outros = invalidos.filter(c => !c.validity.valueMissing);
+                const partes = [];
+                if (vazios.length) partes.push(`Preencha: ${[...new Set(vazios.map(rotuloDoCampo))].join(", ")}.`);
+                outros.forEach(c => partes.push(`${rotuloDoCampo(c)}: ${c.validationMessage}`));
+                invalidos[0]?.focus();
+                toast({ tipo: "erro", titulo: vazios.length ? "Campos obrigatórios" : "Confira os campos destacados", mensagem: partes.join(" ") });
+                invalidos = [];
+                agendado = null;
+            }, 0);
+        }
+
+        function aoEditar(e) {
+            const el = e.target;
+            if (el?.dataset?.erroAuto) {
+                el.removeAttribute("aria-invalid");
+                delete el.dataset.erroAuto;
+            }
+        }
+
+        document.addEventListener("invalid", aoInvalidar, true);
+        document.addEventListener("input", aoEditar, true);
+        document.addEventListener("change", aoEditar, true);
+        document.addEventListener("pointerdown", aoEditar, true);
+        return () => {
+            clearTimeout(agendado);
+            document.removeEventListener("invalid", aoInvalidar, true);
+            document.removeEventListener("input", aoEditar, true);
+            document.removeEventListener("change", aoEditar, true);
+            document.removeEventListener("pointerdown", aoEditar, true);
+        };
+    }, [toast]);
+
     function responder(valor) {
         confirmacao?.resolve(valor);
         setConfirmacao(null);
     }
 
     return (
-        <FeedbackContext.Provider value={{ toast, confirmar }}>
+        <FeedbackContext.Provider value={{ toast, confirmar, erroCampo, erroDoServidor }}>
             {children}
             <div className="toast-area" role="status" aria-live="polite">
                 {toasts.map(t => (
@@ -75,18 +176,28 @@ export function Toast({ tipo = "sucesso", titulo, mensagem, onFechar }) {
     );
 }
 
-/* BANNER — aviso no topo do conteúdo. tipo: "conexao" | "aviso" | "info". */
+/* BANNER — aviso persistente (ex.: falha ao carregar), exibido como card no
+   canto inferior direito da tela, com o botão "Tentar novamente".
+   tipo: "conexao" | "aviso" | "info". */
 export function Banner({ tipo = "conexao", texto, onTentarNovamente }) {
     const Icone = ICONES_BANNER[tipo] || Info;
+    const [fechado, setFechado] = useState(false);
+    if (fechado) return null;
     return (
         <div className={`banner banner-${tipo}`} role="alert">
-            <Icone size={20} strokeWidth={2} />
-            <p className="banner-texto">{texto}</p>
-            {onTentarNovamente && (
-                <button type="button" className="btn-feedback btn-feedback-secundario" onClick={onTentarNovamente}>
-                    Tentar novamente
-                </button>
-            )}
+            <span className="toast-faixa" />
+            <span className="banner-icone"><Icone size={18} strokeWidth={2} /></span>
+            <div className="banner-corpo">
+                <p className="banner-texto">{texto}</p>
+                {onTentarNovamente && (
+                    <button type="button" className="btn-feedback btn-feedback-secundario banner-botao" onClick={onTentarNovamente}>
+                        Tentar novamente
+                    </button>
+                )}
+            </div>
+            <button type="button" className="toast-fechar" onClick={() => setFechado(true)} aria-label="Fechar">
+                <X size={16} strokeWidth={2} />
+            </button>
         </div>
     );
 }

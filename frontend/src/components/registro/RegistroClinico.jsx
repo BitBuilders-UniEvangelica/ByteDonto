@@ -1,7 +1,10 @@
 import { useState, useEffect } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useFeedback } from "../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../feedback/Feedback";
+import ModalEstoque from "../estoque/ModalEstoque";
+import "../../styles/Estoque.css";
+import { hojeLocal, horaLocal, dataValida, momentoNoPassado } from "../../utils/formatters";
 
 const API_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:8000").replace(/\/+$/, "");
 
@@ -163,28 +166,47 @@ function CardConsulta({ consulta, onEvolucaoChange }) {
     );
 }
 
-const hoje = new Date().toISOString().split("T")[0];
-const horaAtual = new Date().toTimeString().slice(0, 5);
-
-const FORM_INICIAL = {
-    data: hoje,
-    hora: horaAtual,
+/* Calculado na hora de abrir o formulário (não no carregamento do módulo),
+   senão "hoje" ficaria parado no dia/horário em que a página foi aberta. */
+const formInicial = () => ({
+    data: hojeLocal(),
+    hora: horaLocal(),
     tipo_atendimento: "Avaliação",
     procedimentos_descritos: "",
     evolucao_clinica: "",
     status: "Agendado",
-};
+});
+
+/* Mesma regra do backend: agendamento não fica no passado; atendimento
+   finalizado ou falta não fica em dia futuro. Retorna a mensagem ou null. */
+function erroDataDoRegistro({ data, hora, status }) {
+    if (!dataValida(data)) return "Informe uma data válida.";
+    if (status === "Agendado") {
+        if (!hora) return "Informe o horário do agendamento.";
+        if (momentoNoPassado(data, hora)) return "Não é possível agendar para uma data ou horário que já passou.";
+    }
+    if ((status === "Finalizado" || status === "Faltou") && data > hojeLocal()) {
+        return `Um atendimento com status '${status}' não pode ter data no futuro.`;
+    }
+    return null;
+}
+
+/* Limites do calendário conforme o status escolhido. */
+function limitesData(status) {
+    if (status === "Agendado") return { min: hojeLocal() };
+    if (status === "Finalizado" || status === "Faltou") return { max: hojeLocal() };
+    return {};
+}
 
 export default function RegistroClinico({ pacienteId, token }) {
     const [consultas, setConsultas] = useState([]);
     const [loading, setLoading] = useState(true);
     const [erro, setErro] = useState(null);
     const [tentativa, setTentativa] = useState(0);
-    const { toast } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
     const [mostrarForm, setMostrarForm] = useState(false);
-    const [form, setForm] = useState(FORM_INICIAL);
+    const [form, setForm] = useState(formInicial);
     const [salvando, setSalvando] = useState(false);
-    const [erroForm, setErroForm] = useState(null);
 
     useEffect(() => {
         if (!pacienteId) { setLoading(false); return; }
@@ -227,10 +249,16 @@ export default function RegistroClinico({ pacienteId, token }) {
             });
     }
 
-    async function handleSubmitForm(e) {
-        e.preventDefault();
+    function abrirForm() { setForm(formInicial()); setMostrarForm(true); }
+    function fecharForm() { setMostrarForm(false); setForm(formInicial()); }
+
+    async function salvarRegistro() {
+        const erroData = erroDataDoRegistro(form);
+        if (erroData) {
+            erroCampo(/horário/i.test(erroData) && !/data válida/i.test(erroData) ? ["reg-data", "reg-hora"] : "reg-data", erroData);
+            return;
+        }
         setSalvando(true);
-        setErroForm(null);
 
         const dataAgendada = form.hora ? `${form.data}T${form.hora}:00` : `${form.data}T00:00:00`;
 
@@ -257,11 +285,11 @@ export default function RegistroClinico({ pacienteId, token }) {
 
             // Adiciona no topo (mais recente)
             setConsultas(prev => [data, ...prev]);
-            setForm(FORM_INICIAL);
+            setForm(formInicial());
             setMostrarForm(false);
             toast({ tipo: "sucesso", titulo: "Registro clínico salvo", mensagem: `${form.tipo_atendimento} · ${form.data.split("-").reverse().join("/")}` });
         } catch (err) {
-            setErroForm(err.message);
+            erroDoServidor(err.message, { "reg-data": /data|horário|passou|futuro/i }, "Não foi possível salvar o registro");
         } finally {
             setSalvando(false);
         }
@@ -272,141 +300,99 @@ export default function RegistroClinico({ pacienteId, token }) {
             {/* Botao de adicionar */}
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
                 <button
-                    onClick={() => { setMostrarForm(v => !v); setErroForm(null); }}
+                    onClick={abrirForm}
                     style={{
                         display: "flex",
                         alignItems: "center",
                         gap: "6px",
                         padding: "10px 20px",
-                        background: mostrarForm ? "transparent" : "var(--PrimaryColorsTheme)",
-                        color: mostrarForm ? "var(--TextColor75)" : "white",
-                        border: mostrarForm ? "1px solid var(--LineColor)" : "none",
+                        background: "var(--PrimaryColorsTheme)",
+                        color: "white",
+                        border: "none",
                         borderRadius: "var(--radius-md)",
                         fontWeight: 700,
                         fontSize: "14px",
                         cursor: "pointer",
                     }}
                 >
-                    {mostrarForm ? <><X size={16} strokeWidth={2.5} /> Cancelar</> : <><Plus size={16} strokeWidth={2.5} /> Adicionar Registro Clínico</>}
+                    <Plus size={16} strokeWidth={2.5} /> Adicionar Registro Clínico
                 </button>
             </div>
 
-            {/* Formulário inline */}
+            {/* Formulário em modal, no mesmo padrão dos demais formulários do sistema */}
             {mostrarForm && (
-                <form
-                    onSubmit={handleSubmitForm}
-                    style={{
-                        background: "var(--ThemeColor)",
-                        border: "1px solid var(--LineColor)",
-                        borderRadius: "var(--radius-lg)",
-                        padding: "1.5rem",
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "1rem",
-                        animation: "fadeIn 0.25s",
-                    }}
+                <ModalEstoque
+                    titulo="Novo Registro Clínico"
+                    subtitulo="Registre um atendimento na linha do tempo do paciente."
+                    onCancelar={fecharForm}
+                    onSalvar={salvarRegistro}
+                    textoSalvar="Salvar Registro"
+                    salvando={salvando}
                 >
-                    <h4 style={{ margin: 0, color: "var(--PrimaryColorsTheme)", fontSize: "16px" }}>
-                        Novo Registro Clínico
-                    </h4>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "1rem" }}>
-                        <div>
-                            <p style={{ margin: "0 0 6px 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)" }}>Data</p>
+                    <div className="est-form-grid">
+                        <div className="field">
+                            <label htmlFor="reg-data">Data *</label>
                             <input
+                                id="reg-data"
                                 type="date"
+                                {...limitesData(form.status)}
                                 value={form.data}
                                 onChange={e => setForm(p => ({ ...p, data: e.target.value }))}
                                 required
-                                style={{ width: "100%", padding: "8px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--LineColor)", fontSize: "14px", boxSizing: "border-box" }}
                             />
                         </div>
-                        <div>
-                            <p style={{ margin: "0 0 6px 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)" }}>Hora</p>
+                        <div className="field">
+                            <label htmlFor="reg-hora">Horário{form.status === "Agendado" ? " *" : ""}</label>
                             <input
+                                id="reg-hora"
                                 type="time"
                                 value={form.hora}
                                 onChange={e => setForm(p => ({ ...p, hora: e.target.value }))}
-                                style={{ width: "100%", padding: "8px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--LineColor)", fontSize: "14px", boxSizing: "border-box" }}
+                                required={form.status === "Agendado"}
                             />
                         </div>
-                        <div>
-                            <p style={{ margin: "0 0 6px 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)" }}>Status</p>
+                        <div className="field">
+                            <label htmlFor="reg-status">Status</label>
                             <select
+                                id="reg-status"
                                 value={form.status}
                                 onChange={e => setForm(p => ({ ...p, status: e.target.value }))}
-                                style={{ width: "100%", padding: "8px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--LineColor)", fontSize: "14px", background: "var(--ThemeColor)", boxSizing: "border-box" }}
                             >
                                 {Object.keys(STATUS_BADGE).map(s => <option key={s} value={s}>{s}</option>)}
                             </select>
                         </div>
-                    </div>
-
-                    <div>
-                        <p style={{ margin: "0 0 6px 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)" }}>Tipo de Atendimento</p>
-                        <select
-                            value={form.tipo_atendimento}
-                            onChange={e => setForm(p => ({ ...p, tipo_atendimento: e.target.value }))}
-                            style={{ width: "100%", padding: "8px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--LineColor)", fontSize: "14px", background: "var(--ThemeColor)", boxSizing: "border-box" }}
-                        >
-                            {TIPOS_ATENDIMENTO.map(t => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                    </div>
-
-                    <div>
-                        <p style={{ margin: "0 0 6px 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)" }}>Procedimentos Realizados</p>
-                        <textarea
-                            value={form.procedimentos_descritos}
-                            onChange={e => setForm(p => ({ ...p, procedimentos_descritos: e.target.value }))}
-                            rows={2}
-                            placeholder="Descreva os procedimentos realizados..."
-                            style={{ width: "100%", padding: "8px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--LineColor)", fontSize: "14px", resize: "vertical", fontFamily: "inherit", boxSizing: "border-box" }}
-                        />
-                    </div>
-
-                    <div>
-                        <p style={{ margin: "0 0 6px 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)" }}>Evolução Clínica / Observações</p>
-                        <textarea
-                            value={form.evolucao_clinica}
-                            onChange={e => setForm(p => ({ ...p, evolucao_clinica: e.target.value }))}
-                            rows={3}
-                            placeholder="Evolução clínica, resposta ao tratamento, observações..."
-                            style={{ width: "100%", padding: "8px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--LineColor)", fontSize: "14px", resize: "vertical", fontFamily: "inherit", boxSizing: "border-box" }}
-                        />
-                    </div>
-
-                    {erroForm && (
-                        <div style={{ background: "var(--DangerBack)", border: "1px solid var(--LineColor)", borderRadius: "var(--radius-sm)", padding: "10px 14px", color: "var(--DangerText)", fontSize: "14px" }}>
-                            {erroForm}
+                        <div className="field">
+                            <label htmlFor="reg-tipo">Tipo de Atendimento</label>
+                            <select
+                                id="reg-tipo"
+                                value={form.tipo_atendimento}
+                                onChange={e => setForm(p => ({ ...p, tipo_atendimento: e.target.value }))}
+                            >
+                                {TIPOS_ATENDIMENTO.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
                         </div>
-                    )}
-
-                    <div style={{ display: "flex", gap: "0.75rem" }}>
-                        <button
-                            type="submit"
-                            disabled={salvando}
-                            style={{
-                                padding: "10px 24px",
-                                background: "var(--PrimaryColorsTheme)", opacity: salvando ? 0.7 : 1,
-                                color: "white",
-                                border: "none",
-                                borderRadius: "var(--radius-sm)",
-                                fontWeight: 700,
-                                fontSize: "14px",
-                                cursor: salvando ? "not-allowed" : "pointer",
-                            }}
-                        >
-                            {salvando ? "Salvando..." : "Salvar Registro"}
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => { setMostrarForm(false); setForm(FORM_INICIAL); setErroForm(null); }}
-                            style={{ padding: "10px 16px", background: "transparent", color: "var(--TextColor75)", border: "1px solid var(--LineColor)", borderRadius: "var(--radius-sm)", fontWeight: 600, fontSize: "14px", cursor: "pointer" }}
-                        >
-                            Cancelar
-                        </button>
+                        <div className="field inteiro">
+                            <label htmlFor="reg-procedimentos">Procedimentos Realizados</label>
+                            <textarea
+                                id="reg-procedimentos"
+                                value={form.procedimentos_descritos}
+                                onChange={e => setForm(p => ({ ...p, procedimentos_descritos: e.target.value }))}
+                                rows={2}
+                                placeholder="Descreva os procedimentos realizados..."
+                            />
+                        </div>
+                        <div className="field inteiro">
+                            <label htmlFor="reg-evolucao">Evolução Clínica / Observações</label>
+                            <textarea
+                                id="reg-evolucao"
+                                value={form.evolucao_clinica}
+                                onChange={e => setForm(p => ({ ...p, evolucao_clinica: e.target.value }))}
+                                rows={3}
+                                placeholder="Evolução clínica, resposta ao tratamento, observações..."
+                            />
+                        </div>
                     </div>
-                </form>
+                </ModalEstoque>
             )}
 
             {/* Timeline */}

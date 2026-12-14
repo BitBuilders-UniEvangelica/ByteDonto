@@ -65,24 +65,6 @@
     font-weight: 700;
 }
 .est-btn.primario:hover { background: var(--PrimaryColors); }
-.est-btn-icone {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    min-height: 32px; /* sobrescreve o button global (padding 10px 18px / min-height 40px) */
-    padding: 0;
-    flex-shrink: 0;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--TextColor75);
-    cursor: pointer;
-}
-.est-btn-icone svg { flex-shrink: 0; }
-.est-btn-icone:hover { background: var(--BackColor); color: var(--TextColor); }
-.est-btn-icone.perigo:hover { color: var(--DangerText); background: var(--DangerBack); }
 
 /* ---- cards ---- */
 .est-card {
@@ -108,17 +90,32 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
 }
+/* Cards no mesmo formato dos de /owner/clinic: ícone, número e rótulo. */
+.est-metrica { padding: 22px; }
+.est-metrica-icone {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--PrimaryColorsBack);
+    color: var(--PrimaryColorsTheme);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 1rem;
+}
 .est-metrica-rotulo {
-    margin: 0 0 0.35rem 0;
+    margin: 0;
     font-size: 13px;
+    font-weight: 600;
     color: var(--TextColor75);
 }
 .est-metrica-valor {
-    margin: 0;
-    font-size: 30px;
-    font-weight: 700;
+    margin: 0 0 0.25rem 0;
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1;
     font-family: var(--font-secondary);
-    color: var(--TextColor75);
+    color: var(--TextColor);
     display: flex;
     align-items: baseline;
     gap: 8px;
@@ -385,17 +382,6 @@
 .est-form-grid.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .est-form-grid .inteiro { grid-column: 1 / -1; }
 .est-modal form .field { margin-bottom: 0; }
-.est-modal-erro {
-    background: var(--DangerBack);
-    color: var(--DangerText);
-    padding: 10px 14px;
-    border-radius: 8px;
-    margin-bottom: 1rem;
-    font-size: 13px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
 .est-total {
     display: flex;
     justify-content: space-between;
@@ -422,42 +408,21 @@
     margin-top: 1.25rem;
     flex-wrap: wrap;
 }
-.est-forn-lista {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    max-height: 260px;
-    overflow-y: auto;
-    margin-bottom: 1.25rem;
-}
-.est-forn-linha {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 10px 12px;
-    border: 1px solid var(--LineColor);
-    border-radius: 10px;
-    font-size: 13px;
-}
-.est-forn-linha small {
-    display: block;
-    color: var(--TextColor75);
-    font-size: 12px;
-    margin-top: 2px;
-}
-
 /* ---- responsivo ---- */
 @media (max-width: 1100px) {
     .est-grid,
     .est-grid-detalhe { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 768px) {
-    .est-metricas { grid-template-columns: minmax(0, 1fr); }
+    /* No celular os 3 cards ficam numa linha só, compactos e sem o ícone. */
+    .est-metricas { gap: 0.5rem; }
+    .est-metrica { padding: 12px; }
+    .est-metrica-icone { display: none; }
+    .est-metrica-rotulo { font-size: 11px; line-height: 1.25; }
     .est-header { align-items: stretch; }
     .est-acoes > .est-btn { flex: 1 1 auto; }
     .est-form-grid,
     .est-form-grid.tres { grid-template-columns: minmax(0, 1fr); }
     .est-modal { padding: 1.25rem; }
-    .est-metrica-valor { font-size: 26px; }
+    .est-metrica-valor { font-size: 22px; }
 }

@@ -438,7 +438,7 @@ function PainelEdicao({ numero, dadoAtual, onSalvar, onFechar, onAdicionarAoPlan
     return (
         <div
             onClick={(e) => { if (e.target === e.currentTarget) onFechar(); }}
-            style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "1rem" }}
+            style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: "var(--z-modal)", padding: "1rem" }}
         >
             <div style={{ background: "var(--ThemeColor)", borderRadius: "var(--radius-lg)", width: "560px", maxWidth: "100%", maxHeight: "100%", overflowY: "auto", boxShadow: "var(--shadow-md)", border: "1px solid var(--LineColor)" }}>
                 {/* cabeçalho */}

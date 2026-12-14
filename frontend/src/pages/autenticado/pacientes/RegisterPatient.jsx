@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { apiCriarPaciente, apiAtualizarPaciente, apiGetPaciente } from "../../../services/api";
-import { maskCPF, maskPhone, maskCEP, validarCPF, validarTelefone, validarEmail } from "../../../utils/formatters";
+import { maskCPF, maskPhone, maskCEP, validarCPF, validarTelefone, validarEmail, hojeLocal, nascimentoMinimo, erroDataNascimento } from "../../../utils/formatters";
 import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import { useReceptionSidebar } from "../../../hooks/useSidebar";
@@ -27,7 +27,7 @@ function RegisterPatient() {
     // Controle de Abas
     const [activeTab, setActiveTab] = useState("dados");
     const [isLoading, setIsLoading] = useState(false);
-    const { toast } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
 
     // Estados Core (Aba 1 e Aba 3)
     const [formData, setFormData] = useState({
@@ -138,40 +138,64 @@ function RegisterPatient() {
         }
     };
 
+    // --- Validação por aba ---
+    // Cada aba só libera a seguinte quando seus campos obrigatórios estão ok.
+    // Retorna { campos, mensagem } do problema da aba (campos = name/id dos
+    // inputs a destacar em vermelho), ou null se estiver tudo preenchido.
+    const validarAbaDados = () => {
+        const obrigatorios = [
+            ["nome", "Nome Completo"], ["cpf", "CPF"], ["data_nascimento", "Data de Nascimento"], ["telefone_whatsapp", "Telefone / WhatsApp"],
+        ].filter(([campo]) => !String(formData[campo] || "").trim());
+        if (obrigatorios.length) return { campos: obrigatorios.map(o => o[0]), mensagem: `Preencha: ${obrigatorios.map(o => o[1]).join(", ")}.` };
+        if (!validarCPF(formData.cpf)) return { campos: ["cpf"], mensagem: "CPF inválido. Confira os 11 dígitos." };
+        const erroNascimento = erroDataNascimento(formData.data_nascimento);
+        if (erroNascimento) return { campos: ["data_nascimento"], mensagem: erroNascimento };
+        if (!validarTelefone(formData.telefone_whatsapp)) return { campos: ["telefone_whatsapp"], mensagem: "Telefone / WhatsApp inválido. Confira o número." };
+        if (formData.email && !validarEmail(formData.email)) return { campos: ["email"], mensagem: "E-mail inválido. Confira o endereço." };
+        return null;
+    };
+
+    const validarAbaEndereco = () => {
+        if (cep.replace(/\D/g, '').length !== 8) return { campos: ["cep"], mensagem: "Preencha o CEP com os 8 dígitos." };
+        return null;
+    };
+
+    const ABAS = [
+        { id: "dados", titulo: "Dados & Contato", validar: validarAbaDados },
+        { id: "endereco", titulo: "Endereço", validar: validarAbaEndereco },
+        { id: "anamnese", titulo: "Anamnese Médica", validar: () => null },
+    ];
+
+    // Voltar é sempre livre. Para avançar, todas as abas anteriores ao destino
+    // precisam estar válidas; se alguma falhar, para nela e avisa o que falta.
+    const irParaAba = (destino) => {
+        const iDestino = ABAS.findIndex(a => a.id === destino);
+        for (let i = 0; i < iDestino; i++) {
+            const erro = ABAS[i].validar();
+            if (erro) {
+                setActiveTab(ABAS[i].id);
+                // Espera a aba aparecer na tela para conseguir destacar os campos.
+                setTimeout(() => erroCampo(erro.campos, erro.mensagem, `Complete a etapa ${ABAS[i].titulo}`), 0);
+                return false;
+            }
+        }
+        setActiveTab(destino);
+        return true;
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
-        // Erros dos dados pessoais levam de volta à primeira aba, onde está o campo.
-        const erroDados = (mensagem) => {
-            setActiveTab("dados");
-            toast({ tipo: "erro", titulo: "Não foi possível salvar", mensagem });
-        };
-        if (!validarCPF(formData.cpf)) {
-            erroDados("CPF inválido. Confira os 11 dígitos em Dados & Contato.");
-            return;
-        }
-        if (!validarTelefone(formData.telefone_whatsapp)) {
-            erroDados("Telefone / WhatsApp inválido. Confira o número em Dados & Contato.");
-            return;
-        }
-        if (formData.email && !validarEmail(formData.email)) {
-            erroDados("E-mail inválido. Confira o endereço em Dados & Contato.");
-            return;
-        }
+        // Revalida as abas anteriores (leva de volta à aba com problema).
+        if (!irParaAba("anamnese")) return;
 
         // Em odonto, anamnese sem alergia/medicação/condição documentada bloqueia
         // anestesia. Backend rejeita; aqui pedimos antes de chegar lá pra dar mensagem clara.
         if (!isEditMode) {
-            const faltando = [];
-            if (!formData.alergias.trim()) faltando.push("Alergias");
-            if (!formData.medicacoes.trim()) faltando.push("Medicações em uso");
-            if (!formData.condicoes.trim()) faltando.push("Condições sistêmicas");
+            const faltando = [["alergias", "Alergias"], ["medicacoes", "Medicações em uso"], ["condicoes", "Condições sistêmicas"]]
+                .filter(([campo]) => !formData[campo].trim());
             if (faltando.length) {
-                toast({
-                    tipo: "aviso",
-                    titulo: "Anamnese incompleta",
-                    mensagem: `Preencha: ${faltando.join(", ")}. Se não houver, escreva "Nega" ou "Nenhuma".`,
-                });
+                erroCampo(faltando.map(f => f[0]), `Preencha: ${faltando.map(f => f[1]).join(", ")}. Se não houver, escreva "Nega" ou "Nenhuma".`, "Anamnese incompleta");
                 return;
             }
         }
@@ -232,7 +256,7 @@ function RegisterPatient() {
                 navigate(rota("patients"));
             }
         } catch (err) {
-            toast({ tipo: "erro", titulo: "Não foi possível salvar", mensagem: err.message || "Tente novamente em instantes." });
+            erroDoServidor(err.message, { cpf: /cpf/i, telefone_whatsapp: /telefone/i, email: /e-?mail/i, data_nascimento: /nascimento/i, nome: /nome/i }, "Não foi possível salvar");
             console.error(err);
         } finally {
             setIsLoading(false);
@@ -273,7 +297,7 @@ function RegisterPatient() {
                     <div style={{display: 'flex', gap: '1rem', borderBottom: '1px solid var(--LineColor)', paddingBottom: '1rem', marginBottom: '2rem'}}>
                         <button 
                             type="button"
-                            onClick={() => setActiveTab("dados")}
+                            onClick={() => irParaAba("dados")}
                             style={{background: 'transparent', border: 'none', fontSize: '15px', fontWeight: activeTab === 'dados' ? 800 : 500, color: activeTab === 'dados' ? 'var(--PrimaryColorsTheme)' : 'var(--TextColor75)', cursor: 'pointer', padding: '0 0.5rem'}}
                         >
                             <span style={{background: activeTab === 'dados' ? 'var(--PrimaryColorsTheme)' : 'var(--LineColor)', color: activeTab === 'dados' ? 'white' : 'var(--TextColor75)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '22px', height: '22px', borderRadius: '999px', marginRight: '8px', fontSize: '12px', fontWeight: 700}}>1</span>
@@ -281,7 +305,7 @@ function RegisterPatient() {
                         </button>
                         <button 
                             type="button"
-                            onClick={() => setActiveTab("endereco")}
+                            onClick={() => irParaAba("endereco")}
                             style={{background: 'transparent', border: 'none', fontSize: '15px', fontWeight: activeTab === 'endereco' ? 800 : 500, color: activeTab === 'endereco' ? 'var(--PrimaryColorsTheme)' : 'var(--TextColor75)', cursor: 'pointer', padding: '0 0.5rem'}}
                         >
                             <span style={{background: activeTab === 'endereco' ? 'var(--PrimaryColorsTheme)' : 'var(--LineColor)', color: activeTab === 'endereco' ? 'white' : 'var(--TextColor75)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '22px', height: '22px', borderRadius: '999px', marginRight: '8px', fontSize: '12px', fontWeight: 700}}>2</span>
@@ -289,7 +313,7 @@ function RegisterPatient() {
                         </button>
                         <button 
                             type="button"
-                            onClick={() => setActiveTab("anamnese")}
+                            onClick={() => irParaAba("anamnese")}
                             style={{background: 'transparent', border: 'none', fontSize: '15px', fontWeight: activeTab === 'anamnese' ? 800 : 500, color: activeTab === 'anamnese' ? 'var(--PrimaryColorsTheme)' : 'var(--TextColor75)', cursor: 'pointer', padding: '0 0.5rem'}}
                         >
                             <span style={{background: activeTab === 'anamnese' ? 'var(--PrimaryColorsTheme)' : 'var(--LineColor)', color: activeTab === 'anamnese' ? 'white' : 'var(--TextColor75)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '22px', height: '22px', borderRadius: '999px', marginRight: '8px', fontSize: '12px', fontWeight: 700}}>3</span>
@@ -320,7 +344,7 @@ function RegisterPatient() {
                                 <div className="flex-inpus">
                                     <div className="field">
                                         <label>Data de Nascimento *</label>
-                                        <input type="date" name="data_nascimento" value={formData.data_nascimento} onChange={handleChange} required />
+                                        <input type="date" name="data_nascimento" value={formData.data_nascimento} onChange={handleChange} required min={nascimentoMinimo()} max={hojeLocal()} />
                                     </div>
                                     <div className="field">
                                         <label>Gênero *</label>
@@ -370,7 +394,7 @@ function RegisterPatient() {
                                 </div>
 
                                 <div style={{ display: "flex", justifyContent: "flex-end", marginTop: '2rem' }}>
-                                    <button type="button" className="submit" onClick={() => setActiveTab("endereco")}>Avançar para Endereço</button>
+                                    <button type="button" className="submit" onClick={() => irParaAba("endereco")}>Avançar para Endereço</button>
                                 </div>
                             </div>
                         )}
@@ -383,8 +407,8 @@ function RegisterPatient() {
 
                                 <div className="flex-inpus">
                                     <div className="field">
-                                        <label>CEP *</label>
-                                        <input type="text" placeholder="00000-000" value={cep} onChange={(e) => setCep(maskCEP(e.target.value))} onBlur={buscarCEP} />
+                                        <label htmlFor="cep">CEP *</label>
+                                        <input id="cep" type="text" placeholder="00000-000" value={cep} onChange={(e) => setCep(maskCEP(e.target.value))} onBlur={buscarCEP} />
                                     </div>
                                     <div className="field">
                                         <label>Estado (UF)</label>
@@ -415,8 +439,8 @@ function RegisterPatient() {
                                 </div>
 
                                 <div style={{ display: "flex", justifyContent: "space-between", marginTop: '2rem' }}>
-                                    <button type="button" className="submit" style={{background: 'var(--BackColor)', color: 'var(--TextColor)', border: '1px solid var(--LineColor)', boxShadow:'none'}} onClick={() => setActiveTab("dados")}>Voltar</button>
-                                    <button type="button" className="submit" onClick={() => setActiveTab("anamnese")}>Avançar para Anamnese</button>
+                                    <button type="button" className="submit" style={{background: 'var(--BackColor)', color: 'var(--TextColor)', border: '1px solid var(--LineColor)', boxShadow:'none'}} onClick={() => irParaAba("dados")}>Voltar</button>
+                                    <button type="button" className="submit" onClick={() => irParaAba("anamnese")}>Avançar para Anamnese</button>
                                 </div>
                             </div>
                         )}
@@ -517,7 +541,7 @@ function RegisterPatient() {
                                 )}
 
                                 <div style={{ display: "flex", justifyContent: "space-between", marginTop: '2rem' }}>
-                                    <button type="button" className="submit" style={{background: 'var(--BackColor)', color: 'var(--TextColor)', border: '1px solid var(--LineColor)', boxShadow:'none'}} onClick={() => setActiveTab("endereco")}>Voltar</button>
+                                    <button type="button" className="submit" style={{background: 'var(--BackColor)', color: 'var(--TextColor)', border: '1px solid var(--LineColor)', boxShadow:'none'}} onClick={() => irParaAba("endereco")}>Voltar</button>
                                     <button type="submit" disabled={isLoading} className="submit" style={{background: 'var(--PrimaryColorsTheme)', boxShadow: 'none'}}>
                                         {isLoading
                                             ? "Salvando..."

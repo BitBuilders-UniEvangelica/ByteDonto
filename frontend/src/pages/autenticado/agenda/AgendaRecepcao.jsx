@@ -1,18 +1,21 @@
 /* IMPORTS */
 import { useState, useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { apiGetEquipe, apiCriarConsulta, apiGetConsultas, apiAtualizarConsulta } from "../../../services/api";
 import { useBuscaPacientes } from "../../../hooks/useBuscaPacientes";
 import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import Card from "../../../components/card/CardInfo";
-import { formatCPF } from "../../../utils/formatters";
+import { formatCPF, hojeLocal, horaLocal, dataValida, momentoNoPassado } from "../../../utils/formatters";
 import { useReceptionSidebar } from "../../../hooks/useSidebar";
 import { useRotas } from "../../../hooks/useRotas";
-import { X, Check, Plus, CalendarPlus, UserPlus, Search, CalendarDays, UserCheck, Clock, UserX, Users } from "lucide-react";
+import { X, Check, Plus, CalendarPlus, UserPlus, Search, CalendarDays, UserCheck, Clock, UserX, Users, ChevronLeft, ChevronRight, Stethoscope, CircleCheckBig, Undo2 } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
+import MenuAcoes from "../../../components/menu/MenuAcoes";
+import SeletorAbas from "../../../components/abas/SeletorAbas";
+import { useMedia } from "../../../hooks/useMedia";
 
 const FORM_INICIAL = {
     paciente_id: "",
@@ -26,20 +29,43 @@ const FORM_INICIAL = {
 /* Tokens de cor por status da consulta */
 const STATUS_TOKENS = {
     "Agendado": { back: "var(--WarningBack)", text: "var(--WarningText)" },
+    "Atrasado": { back: "#FFEDD5", text: "#C2410C" },
     "Aguardando": { back: "var(--PrimaryColorsBack)", text: "var(--PrimaryColorsTheme)" },
+    "Em Atendimento": { back: "var(--PrimaryColorsTheme)", text: "#FFFFFF" },
     "Finalizado": { back: "var(--SuccessBack)", text: "var(--SuccessText)" },
     "Cancelado": { back: "var(--DangerBack)", text: "var(--DangerText)" },
     "Faltou": { back: "var(--BackColor)", text: "var(--TextColor75)" },
 };
+/* Na agenda o atendimento encerrado aparece como "Concluído". */
+const ROTULO_STATUS = { "Finalizado": "Concluído" };
 
 function StatusPill({ status }) {
     const tk = STATUS_TOKENS[status] || { back: "var(--BackColor)", text: "var(--TextColor75)" };
     return (
         <span style={{ background: tk.back, color: tk.text, padding: '3px 12px', borderRadius: '999px', fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
-            {status || "—"}
+            {ROTULO_STATUS[status] || status || "—"}
         </span>
     );
 }
+
+/* Agendado que não fez check-in: passou 30 min do horário -> "Atrasado";
+   passou 12 h -> "Faltou". O Atrasado é só exibição (calculado a cada
+   meio minuto); a falta o servidor grava de verdade ao listar a agenda, e a
+   tela já mostra "Faltou" enquanto a próxima recarga não chega. */
+const MINUTOS_ATRASO = 30;
+const HORAS_FALTA = 12;
+
+function statusExibido(c, agoraMs) {
+    const status = c.status || "Agendado";
+    if (status !== "Agendado" || !c.data_agendada) return status;
+    // data_agendada vem sem fuso (horário de parede): new Date() lê como local.
+    const passou = agoraMs - new Date(c.data_agendada).getTime();
+    if (passou > HORAS_FALTA * 60 * 60 * 1000) return "Faltou";
+    if (passou > MINUTOS_ATRASO * 60 * 1000) return "Atrasado";
+    return status;
+}
+
+const NA_SALA = new Set(["Aguardando", "Em Atendimento"]);
 
 /* Em telas de celular (mesmo limite que esconde a barra lateral), a Agenda e
    a Sala de Espera ficam espremidas lado a lado; então passam a ser exibidas
@@ -47,23 +73,50 @@ function StatusPill({ status }) {
    (computador) os dois quadros continuam lado a lado. */
 const MEDIA_CELULAR = "(max-width: 768px)";
 
-/* Mesmo "hoje" que a tela sempre usou para separar as consultas do dia. */
-const hojeISO = () => new Date().toISOString().slice(0, 10);
-/* A agenda da recepção só mostra o dia: o servidor devolve só as consultas de hoje. */
-const filtroHoje = () => ({ data_inicio: hojeISO(), data_fim: hojeISO() });
+/* "Hoje" pelo calendário local (o UTC já vira o dia seguinte às 21h no Brasil). */
+const hojeISO = hojeLocal;
+/* O servidor devolve só as consultas do dia pedido. */
+const filtroDia = (dia) => ({ data_inicio: dia, data_fim: dia });
+
+/* Soma (ou subtrai) dias a uma data AAAA-MM-DD, pelo calendário local. */
+function somarDias(dia, n) {
+    const [a, m, d] = dia.split("-").map(Number);
+    const dt = new Date(a, m - 1, d + n);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+/* "Hoje", "Amanhã", "Ontem" ou "sexta-feira, 18/12/2026". */
+function rotuloDia(dia) {
+    const hoje = hojeISO();
+    if (dia === hoje) return "Hoje";
+    if (dia === somarDias(hoje, 1)) return "Amanhã";
+    if (dia === somarDias(hoje, -1)) return "Ontem";
+    const [a, m, d] = dia.split("-").map(Number);
+    const semana = new Date(a, m - 1, d).toLocaleDateString("pt-BR", { weekday: "long" });
+    return `${semana}, ${dia.split("-").reverse().join("/")}`;
+}
+
+const estiloBotaoDia = {
+    width: '32px', height: '32px', padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+    background: 'var(--ThemeColor)', color: 'var(--TextColor75)', border: '1px solid var(--LineColor)', borderRadius: '8px', cursor: 'pointer', fontFamily: 'inherit',
+};
 
 /* MAIN COMPONENT */
 function ReceptionDashboard() {
     const { token } = useAuth();
 
     const [especialistas, setEspecialistas] = useState([]);
+    // Agenda do dia escolhido no calendário; a Sala de Espera é sempre de hoje.
+    const [diaSelecionado, setDiaSelecionado] = useState(hojeISO);
     const [consultas, setConsultas] = useState([]);
+    const [consultasDeHoje, setConsultasDeHoje] = useState([]);
+    const [carregandoDia, setCarregandoDia] = useState(false);
+    const location = useLocation();
 
     // Agendamento modal
     const [showAgendamento, setShowAgendamento] = useState(false);
     const [agForm, setAgForm] = useState(FORM_INICIAL);
     const [agEnviando, setAgEnviando] = useState(false);
-    const [agErro, setAgErro] = useState(null);
     const [agSucesso, setAgSucesso] = useState(false);
 
     // Autocomplete no modal
@@ -76,25 +129,24 @@ function ReceptionDashboard() {
     // Ações de status na agenda
     const [carregando, setCarregando] = useState(true);
     const [erroCarregar, setErroCarregar] = useState(false);
-    const { toast } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
     const [atualizandoId, setAtualizandoId] = useState(null);
+    // Relógio da tela: reavalia "Atrasado"/"Faltou" sem precisar recarregar.
+    const [agoraMs, setAgoraMs] = useState(() => Date.now());
 
     const opc_bar = useReceptionSidebar("dashboard");
     const { estilo, rota } = useRotas();
 
     // Seletor Agenda | Espera (só aparece quando falta espaço)
-    const [modoAbas, setModoAbas] = useState(() => window.matchMedia(MEDIA_CELULAR).matches);
+    const modoAbas = useMedia(MEDIA_CELULAR);
     const [abaAtiva, setAbaAtiva] = useState("agenda");
-
-    useEffect(() => {
-        const media = window.matchMedia(MEDIA_CELULAR);
-        const aoMudar = (e) => setModoAbas(e.matches);
-        media.addEventListener("change", aoMudar);
-        return () => media.removeEventListener("change", aoMudar);
-    }, []);
 
     const mostrarAgenda = !modoAbas || abaAtiva === "agenda";
     const mostrarEspera = !modoAbas || abaAtiva === "espera";
+
+    // Entrar na Agenda pelo menu lateral (mesmo já estando nela) volta o
+    // calendário para hoje: cada clique gera uma navegação nova (location.key).
+    useEffect(() => { setDiaSelecionado(hojeISO()); }, [location.key]);
 
     function carregar() {
         setCarregando(true);
@@ -102,19 +154,48 @@ function ReceptionDashboard() {
         const falhou = () => { setErroCarregar(true); return []; };
         Promise.all([
             apiGetEquipe(token).catch(falhou),
-            apiGetConsultas(token, filtroHoje()).catch(falhou),
+            apiGetConsultas(token, filtroDia(hojeISO())).catch(falhou),
         ]).then(([e, c]) => {
             setEspecialistas(e.filter(m => m.papel === "Especialista"));
-            setConsultas(c);
+            setConsultasDeHoje(c);
         }).finally(() => setCarregando(false));
     }
 
     useEffect(carregar, [token]);
 
+    // A cada 30 s atualiza o relógio; a cada minuto busca a agenda de novo
+    // (pega check-ins feitos em outro computador e as faltas gravadas pelo servidor).
+    useEffect(() => {
+        let tique = 0;
+        const id = setInterval(() => {
+            setAgoraMs(Date.now());
+            tique += 1;
+            if (tique % 2 === 0) recarregarConsultas();
+        }, 30 * 1000);
+        return () => clearInterval(id);
+    }, [token, diaSelecionado]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Consultas do dia selecionado (hoje reaproveita a lista da Sala de Espera).
+    useEffect(() => {
+        if (diaSelecionado === hojeISO()) return;
+        let ativo = true;
+        setCarregandoDia(true);
+        apiGetConsultas(token, filtroDia(diaSelecionado))
+            .then(c => { if (ativo) setConsultas(c); })
+            .catch(() => { if (ativo) { setConsultas([]); toast({ tipo: "erro", titulo: "Não foi possível carregar a agenda do dia" }); } })
+            .finally(() => { if (ativo) setCarregandoDia(false); });
+        return () => { ativo = false; };
+    }, [token, diaSelecionado]); // eslint-disable-line react-hooks/exhaustive-deps
+
     async function recarregarConsultas() {
         try {
-            const c = await apiGetConsultas(token, filtroHoje());
-            setConsultas(c);
+            const hoje = hojeISO();
+            const [deHoje, doDia] = await Promise.all([
+                apiGetConsultas(token, filtroDia(hoje)),
+                diaSelecionado === hoje ? null : apiGetConsultas(token, filtroDia(diaSelecionado)),
+            ]);
+            setConsultasDeHoje(deHoje);
+            if (doDia) setConsultas(doDia);
         } catch {
             /* mantém a lista atual se a recarga falhar */
         }
@@ -122,9 +203,11 @@ function ReceptionDashboard() {
 
     async function alterarStatus(id, novoStatus) {
         setAtualizandoId(id);
-        const nome = consultas.find(c => c.id === id)?.pacientes?.nome || "O paciente";
+        const nome = [...consultas, ...consultasDeHoje].find(c => c.id === id)?.pacientes?.nome || "O paciente";
         const MENSAGENS = {
-            Aguardando: { titulo: "Check-in realizado", mensagem: `${nome} foi para a Sala de Espera.` },
+            Aguardando: { titulo: "Paciente na Sala de Espera", mensagem: `${nome} está aguardando atendimento.` },
+            "Em Atendimento": { titulo: "Atendimento iniciado", mensagem: `${nome} está em atendimento.` },
+            Finalizado: { titulo: "Atendimento concluído", mensagem: `${nome} saiu da Sala de Espera.` },
             Faltou: { titulo: "Falta registrada", mensagem: `${nome} foi marcado como falta.` },
             Cancelado: { titulo: "Consulta cancelada", mensagem: `A consulta de ${nome} foi cancelada.` },
         };
@@ -149,7 +232,6 @@ function ReceptionDashboard() {
         setAgForm(FORM_INICIAL);
         setSearchName("");
         setSelectedPatient(null);
-        setAgErro(null);
         setAgSucesso(false);
         setShowAgendamento(true);
     }
@@ -157,11 +239,18 @@ function ReceptionDashboard() {
     async function handleAgendar(e) {
         e.preventDefault();
         if (!selectedPatient) {
-            setAgErro("Selecione um paciente cadastrado.");
+            erroCampo("ag-paciente", "Busque e selecione um paciente cadastrado na lista.");
+            return;
+        }
+        if (!dataValida(agForm.data) || !agForm.hora) {
+            erroCampo(["ag-data", "ag-hora"], "Informe uma data e um horário válidos.");
+            return;
+        }
+        if (momentoNoPassado(agForm.data, agForm.hora)) {
+            erroCampo(["ag-data", "ag-hora"], "Não é possível agendar para uma data ou horário que já passou.");
             return;
         }
         setAgEnviando(true);
-        setAgErro(null);
         try {
             const data_agendada = `${agForm.data}T${agForm.hora}:00`;
             const nova = await apiCriarConsulta(token, {
@@ -171,22 +260,34 @@ function ReceptionDashboard() {
                 data_agendada,
                 queixa_principal: agForm.motivo,
             });
-            setConsultas(prev => [nova, ...prev]);
+            // Leva o calendário para o dia da nova consulta, para ela aparecer na lista.
+            if (agForm.data === hojeISO()) setConsultasDeHoje(prev => [nova, ...prev]);
+            else if (agForm.data === diaSelecionado) setConsultas(prev => [nova, ...prev]);
+            setDiaSelecionado(agForm.data);
             setAgSucesso(true);
             toast({ tipo: "sucesso", titulo: "Consulta agendada", mensagem: `${selectedPatient.nome} · ${agForm.data.split("-").reverse().join("/")} às ${agForm.hora}` });
             setTimeout(() => setShowAgendamento(false), 1500);
         } catch (err) {
-            setAgErro(err.message);
+            erroDoServidor(err.message, { "ag-data": /data|horário|passou|conflito|ocupad/i, "ag-paciente": /paciente/i, "ag-dentista": /profissional|dentista/i }, "Não foi possível agendar");
         } finally {
             setAgEnviando(false);
         }
     }
 
     const hoje = hojeISO();
-    const consultasHoje = consultas
-        .filter(c => c.data_agendada?.startsWith(hoje))
+    const ehHoje = diaSelecionado === hoje;
+    const ordenarPorHorario = (lista, dia) => lista
+        .filter(c => c.data_agendada?.startsWith(dia))
         .sort((a, b) => (a.data_agendada || "").localeCompare(b.data_agendada || ""));
-    const salaDeEspera = consultasHoje.filter(c => c.status === "Aguardando");
+    const consultasDoDia = ordenarPorHorario(ehHoje ? consultasDeHoje : consultas, diaSelecionado);
+    // Sala de Espera: quem está em atendimento no topo (destacado); depois a fila
+    // de quem aguarda, pela ordem do horário marcado. Quem volta de "Em
+    // Atendimento" para "Aguardando" retoma o lugar do seu horário na fila.
+    const naSala = ordenarPorHorario(consultasDeHoje, hoje).filter(c => NA_SALA.has(c.status));
+    const emAtendimento = naSala.filter(c => c.status === "Em Atendimento");
+    const aguardando = naSala.filter(c => c.status === "Aguardando");
+    const salaDeEspera = [...emAtendimento, ...aguardando];
+    const carregandoAgenda = carregando || (!ehHoje && carregandoDia);
 
     return (
         <>
@@ -197,7 +298,7 @@ function ReceptionDashboard() {
 
                 {/* ---------- MODAL DE AGENDAMENTO ---------- */}
                 {showAgendamento && (
-                    <div className="modal-overlay" style={{ zIndex: 9999 }}>
+                    <div className="modal-overlay">
                         <div className="modal-caixa" style={{ background: 'white', padding: '2.5rem', borderRadius: '16px', width: '100%', maxWidth: '750px', boxShadow: 'var(--shadow-sm)', animation: 'fadeIn 0.2s', border: '1px solid var(--LineColor)' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '2rem' }}>
                                 <div>
@@ -216,15 +317,10 @@ function ReceptionDashboard() {
                                 </div>
                             ) : (
                                 <form onSubmit={handleAgendar} className="forms-section" style={{ padding: 0 }}>
-                                    {agErro && (
-                                        <div style={{ background: 'var(--DangerBack)', color: 'var(--DangerText)', padding: '10px 14px', borderRadius: '8px', marginBottom: '1rem', fontSize: '14px' }}>
-                                            {agErro}
-                                        </div>
-                                    )}
-
                                     <div className="field" style={{ marginBottom: '1rem', position: 'relative' }}>
-                                        <label>Buscar Paciente Cadastrado *</label>
+                                        <label htmlFor="ag-paciente">Buscar Paciente Cadastrado *</label>
                                         <input
+                                            id="ag-paciente" required
                                             type="text"
                                             placeholder="Digite Nome, CPF ou Telefone..."
                                             style={{ width: '100%' }}
@@ -250,7 +346,7 @@ function ReceptionDashboard() {
                                     <div className="flex-inpus">
                                         <div className="field">
                                             <label>Especialista Alocado</label>
-                                            <select style={{ width: '100%' }} value={agForm.dentista_id}
+                                            <select id="ag-dentista" style={{ width: '100%' }} value={agForm.dentista_id}
                                                 onChange={e => setAgForm(p => ({ ...p, dentista_id: e.target.value }))}>
                                                 <option value="">Selecione...</option>
                                                 {especialistas.map(e => (
@@ -272,13 +368,14 @@ function ReceptionDashboard() {
 
                                     <div className="flex-inpus">
                                         <div className="field">
-                                            <label>Data *</label>
-                                            <input type="date" required style={{ width: '100%' }} value={agForm.data}
+                                            <label htmlFor="ag-data">Data *</label>
+                                            <input id="ag-data" type="date" required style={{ width: '100%' }} value={agForm.data} min={hojeLocal()}
                                                 onChange={e => setAgForm(p => ({ ...p, data: e.target.value }))} />
                                         </div>
                                         <div className="field">
-                                            <label>Horário *</label>
-                                            <input type="time" required style={{ width: '100%' }} value={agForm.hora}
+                                            <label htmlFor="ag-hora">Horário *</label>
+                                            <input id="ag-hora" type="time" required style={{ width: '100%' }} value={agForm.hora}
+                                                min={agForm.data === hojeLocal() ? horaLocal() : undefined}
                                                 onChange={e => setAgForm(p => ({ ...p, hora: e.target.value }))} />
                                         </div>
                                     </div>
@@ -346,24 +443,16 @@ function ReceptionDashboard() {
 
                 {/* SELETOR AGENDA | ESPERA */}
                 {modoAbas && (
-                    <div role="tablist" aria-label="Alternar entre agenda e sala de espera"
-                        style={{ display: 'inline-flex', alignSelf: 'flex-start', gap: '4px', padding: '4px', marginBottom: '1rem', background: 'var(--ThemeColor)', border: '1px solid var(--LineColor)', borderRadius: '12px', boxShadow: 'var(--shadow-sm)' }}>
-                        {[
-                            { id: "agenda", label: "Agenda", Icon: CalendarDays, total: consultasHoje.length },
-                            { id: "espera", label: "Espera", Icon: Users, total: salaDeEspera.length },
-                        ].map(aba => {
-                            const ativa = abaAtiva === aba.id;
-                            const AbaIcon = aba.Icon;
-                            return (
-                                <button key={aba.id} type="button" role="tab" aria-selected={ativa}
-                                    onClick={() => setAbaAtiva(aba.id)}
-                                    style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 20px', border: 'none', borderRadius: '9px', fontFamily: 'inherit', fontSize: '14px', fontWeight: 700, cursor: 'pointer', background: ativa ? 'var(--PrimaryColorsTheme)' : 'transparent', color: ativa ? 'white' : 'var(--TextColor75)', transition: 'background-color var(--transition-fast), color var(--transition-fast)' }}>
-                                    <AbaIcon size={16} strokeWidth={2} />
-                                    {aba.label}
-                                    <span style={{ background: ativa ? 'rgba(255,255,255,0.2)' : 'var(--PrimaryColorsBack)', color: ativa ? 'white' : 'var(--PrimaryColorsTheme)', padding: '0 8px', borderRadius: '999px', fontSize: '12px' }}>{aba.total}</span>
-                                </button>
-                            );
-                        })}
+                    <div style={{ marginBottom: '1rem' }}>
+                        <SeletorAbas
+                            rotulo="Alternar entre agenda e sala de espera"
+                            ativa={abaAtiva}
+                            onMudar={setAbaAtiva}
+                            abas={[
+                                { id: "agenda", label: "Agenda", Icon: CalendarDays, total: consultasDoDia.length },
+                                { id: "espera", label: "Espera", Icon: Users, total: salaDeEspera.length },
+                            ]}
+                        />
                     </div>
                 )}
 
@@ -371,66 +460,110 @@ function ReceptionDashboard() {
                     {/* AGENDA GERAL */}
                     {mostrarAgenda && (
                     <div className="camp-clinic" style={{ padding: '2.5rem' }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: '0.6rem' }}>
                                 <CalendarDays size={20} strokeWidth={2} style={{ color: 'var(--PrimaryColorsTheme)' }} />
-                                <h2 style={{ margin: 0 }}>Agenda de Hoje</h2>
+                                <h2 style={{ margin: 0 }}>Agenda</h2>
+                                <span style={{ background: 'var(--PrimaryColorsBack)', color: 'var(--PrimaryColorsTheme)', padding: '2px 10px', borderRadius: '999px', fontWeight: 700, fontSize: '13px' }}>{consultasDoDia.length}</span>
                             </div>
-                            <span style={{ background: 'var(--PrimaryColorsBack)', color: 'var(--PrimaryColorsTheme)', padding: '2px 10px', borderRadius: '999px', fontWeight: 700, fontSize: '13px' }}>{consultasHoje.length}</span>
-                        </div>
 
-                        {carregando ? (
+                            {/* CALENDÁRIO: escolhe o dia exibido na agenda */}
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                                <button type="button" onClick={() => setDiaSelecionado(d => somarDias(d, -1))}
+                                    aria-label="Dia anterior" title="Dia anterior" style={estiloBotaoDia}>
+                                    <ChevronLeft size={16} strokeWidth={2} />
+                                </button>
+                                <input type="date" aria-label="Dia da agenda" value={diaSelecionado}
+                                    onChange={e => { if (dataValida(e.target.value)) setDiaSelecionado(e.target.value); }}
+                                    style={{ padding: '6px 10px', border: '1px solid var(--LineColor)', borderRadius: '8px', fontSize: '13px', fontFamily: 'inherit', color: 'var(--TextColor)', background: 'var(--ThemeColor)' }} />
+                                <button type="button" onClick={() => setDiaSelecionado(d => somarDias(d, 1))}
+                                    aria-label="Próximo dia" title="Próximo dia" style={estiloBotaoDia}>
+                                    <ChevronRight size={16} strokeWidth={2} />
+                                </button>
+                                {!ehHoje && (
+                                    <button type="button" onClick={() => setDiaSelecionado(hojeISO())}
+                                        style={{ ...estiloBotaoDia, width: 'auto', padding: '0 12px', fontSize: '13px', fontWeight: 700, color: 'var(--PrimaryColorsTheme)' }}>
+                                        Hoje
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        <p className="text75" style={{ margin: '-0.75rem 0 1.25rem', fontSize: '13px', textTransform: ehHoje ? 'none' : 'capitalize' }}>
+                            {ehHoje ? `Hoje, ${hoje.split("-").reverse().join("/")}` : rotuloDia(diaSelecionado)}
+                        </p>
+
+                        {carregandoAgenda ? (
                             <BlocoCarregando texto="Carregando agenda..." />
-                        ) : consultasHoje.length === 0 ? (
-                            <p className="text75" style={{ textAlign: 'center', padding: '2rem' }}>Nenhum agendamento para hoje.</p>
+                        ) : consultasDoDia.length === 0 ? (
+                            <p className="text75" style={{ textAlign: 'center', padding: '2rem' }}>
+                                {ehHoje ? "Nenhum agendamento para hoje." : "Nenhum agendamento para este dia."}
+                            </p>
                         ) : (
                             <div className="table">
-                                <div className="table-header" style={{ gridTemplateColumns: '0.8fr 1.4fr 1.2fr 1fr 0.9fr 1.6fr' }}>
+                                <div className="table-header" style={{ gridTemplateColumns: '0.8fr 1.6fr 1.4fr 1.2fr 1fr 0.5fr' }}>
                                     <p className="text75">Horário</p>
                                     <p className="text75">Paciente</p>
                                     <p className="text75">Especialista</p>
                                     <p className="text75">Tipo</p>
                                     <p className="text75">Status</p>
-                                    <p className="text75">Ações</p>
+                                    <p className="text75" style={{ textAlign: 'right' }}>Ações</p>
                                 </div>
                                 <div className="table-body">
-                                    {consultasHoje.map(c => {
-                                        const podeCheckin = c.status === "Agendado";
-                                        const podeFaltou = c.status === "Agendado";
-                                        const podeCancelar = c.status === "Agendado" || c.status === "Aguardando";
+                                    {consultasDoDia.map(c => {
+                                        // Check-in só no próprio dia; falta só quando o dia já chegou;
+                                        // cancelar só o que ainda não passou.
+                                        // "Atrasado" continua sendo um Agendado: aceita check-in.
+                                        const exibido = statusExibido(c, agoraMs);
+                                        const agendado = c.status === "Agendado" || !c.status;
+                                        const naSalaAgora = NA_SALA.has(c.status);
+                                        const podeCheckin = agendado && ehHoje && exibido !== "Faltou";
+                                        const podeFaltou = agendado && diaSelecionado <= hoje;
+                                        const podeIniciar = c.status === "Aguardando";
+                                        const podeVoltarFila = c.status === "Em Atendimento";
+                                        const podeConcluir = naSalaAgora;
+                                        const podeCancelar = (agendado && diaSelecionado >= hoje && exibido !== "Faltou") || naSalaAgora;
                                         const ocupado = atualizandoId === c.id;
-                                        const temAcoes = podeCheckin || podeFaltou || podeCancelar;
+                                        const temAcoes = podeCheckin || podeFaltou || podeIniciar || podeVoltarFila || podeConcluir || podeCancelar;
                                         return (
-                                            <div key={c.id} className="table-row" style={{ gridTemplateColumns: '0.8fr 1.4fr 1.2fr 1fr 0.9fr 1.6fr', alignItems: 'center' }}>
+                                            <div key={c.id} className="table-row" style={{ gridTemplateColumns: '0.8fr 1.6fr 1.4fr 1.2fr 1fr 0.5fr', alignItems: 'center' }}>
                                                 <p style={{ fontWeight: 600 }}>{c.data_agendada?.slice(11, 16) || "—"}</p>
                                                 <p style={{ fontWeight: 500 }}>{c.pacientes?.nome || "—"}</p>
                                                 <p className="text75">{c.dentista?.nome || "—"}</p>
                                                 <p className="text75">{c.tipo_atendimento || "—"}</p>
-                                                <p><StatusPill status={c.status} /></p>
-                                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                                <p><StatusPill status={exibido} /></p>
+                                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
                                                     {temAcoes ? (
-                                                        <>
-                                                            {podeCheckin && (
-                                                                <button onClick={() => alterarStatus(c.id, "Aguardando")} disabled={ocupado} title="Check-in"
-                                                                    style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'var(--PrimaryColorsBack)', color: 'var(--PrimaryColorsTheme)', border: '1px solid var(--LineColor)', borderRadius: '8px', padding: '5px 10px', fontSize: '12px', fontWeight: 700, cursor: ocupado ? 'default' : 'pointer', opacity: ocupado ? 0.6 : 1 }}>
-                                                                    <UserCheck size={14} strokeWidth={2.2} /> Check-in
-                                                                </button>
-                                                            )}
-                                                            {podeFaltou && (
-                                                                <button onClick={() => alterarStatus(c.id, "Faltou")} disabled={ocupado} title="Marcar falta"
-                                                                    style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'var(--BackColor)', color: 'var(--TextColor75)', border: '1px solid var(--LineColor)', borderRadius: '8px', padding: '5px 10px', fontSize: '12px', fontWeight: 700, cursor: ocupado ? 'default' : 'pointer', opacity: ocupado ? 0.6 : 1 }}>
-                                                                    <UserX size={14} strokeWidth={2.2} /> Faltou
-                                                                </button>
-                                                            )}
-                                                            {podeCancelar && (
-                                                                <button onClick={() => alterarStatus(c.id, "Cancelado")} disabled={ocupado} title="Cancelar consulta"
-                                                                    style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'var(--DangerBack)', color: 'var(--DangerText)', border: '1px solid var(--LineColor)', borderRadius: '8px', padding: '5px 10px', fontSize: '12px', fontWeight: 700, cursor: ocupado ? 'default' : 'pointer', opacity: ocupado ? 0.6 : 1 }}>
-                                                                    <X size={14} strokeWidth={2.2} /> Cancelar
-                                                                </button>
-                                                            )}
-                                                        </>
+                                                        <MenuAcoes
+                                                            rotulo={`Ações da consulta de ${c.pacientes?.nome || "paciente"}`}
+                                                            itens={[
+                                                                podeCheckin && {
+                                                                    label: "Check-in", Icon: UserCheck, cor: "var(--PrimaryColorsTheme)",
+                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Aguardando"),
+                                                                },
+                                                                podeIniciar && {
+                                                                    label: "Iniciar atendimento", Icon: Stethoscope, cor: "var(--PrimaryColorsTheme)",
+                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Em Atendimento"),
+                                                                },
+                                                                podeConcluir && {
+                                                                    label: "Concluir atendimento", Icon: CircleCheckBig, cor: "var(--SuccessText)",
+                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Finalizado"),
+                                                                },
+                                                                podeVoltarFila && {
+                                                                    label: "Voltar para a espera", Icon: Undo2,
+                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Aguardando"),
+                                                                },
+                                                                podeFaltou && {
+                                                                    label: "Marcar falta", Icon: UserX, cor: "var(--WarningText)",
+                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Faltou"),
+                                                                },
+                                                                podeCancelar && {
+                                                                    label: "Cancelar consulta", Icon: X, cor: "var(--DangerText)",
+                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Cancelado"),
+                                                                },
+                                                            ].filter(Boolean)}
+                                                        />
                                                     ) : (
-                                                        <span className="text75" style={{ fontSize: '12px' }}>—</span>
+                                                        <span className="text75" style={{ fontSize: '12px', width: '34px', textAlign: 'center' }}>—</span>
                                                     )}
                                                 </div>
                                             </div>
@@ -461,19 +594,44 @@ function ReceptionDashboard() {
                             </p>
                         ) : (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                                {salaDeEspera.map(c => (
-                                    <div key={c.id} style={{ background: 'white', border: '1px solid var(--LineColor)', borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: 'var(--shadow-sm)' }}>
+                                {salaDeEspera.map(c => {
+                                    const atendendo = c.status === "Em Atendimento";
+                                    const posicao = aguardando.indexOf(c) + 1;
+                                    return (
+                                    <div key={c.id} style={{
+                                        background: atendendo ? 'var(--PrimaryColorsBack)' : 'white',
+                                        border: atendendo ? '1px solid var(--PrimaryColorsTheme)' : '1px solid var(--LineColor)',
+                                        borderLeft: atendendo ? '4px solid var(--PrimaryColorsTheme)' : '1px solid var(--LineColor)',
+                                        borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: 'var(--shadow-sm)',
+                                    }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                                            <p style={{ fontWeight: 700, margin: 0, color: 'var(--TextColor)' }}>{c.pacientes?.nome || "—"}</p>
+                                            <p style={{ fontWeight: 700, margin: 0, color: 'var(--TextColor)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                {!atendendo && (
+                                                    <span title={`${posicao}º da fila`} style={{ minWidth: '24px', height: '24px', borderRadius: '999px', background: 'var(--BackColor)', color: 'var(--TextColor75)', fontSize: '12px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                        {posicao}º
+                                                    </span>
+                                                )}
+                                                {c.pacientes?.nome || "—"}
+                                            </p>
                                             <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--PrimaryColorsTheme)', fontWeight: 700, fontSize: '13px', whiteSpace: 'nowrap' }}>
                                                 <Clock size={14} strokeWidth={2.2} /> {c.data_agendada?.slice(11, 16) || "—"}
                                             </span>
                                         </div>
-                                        <p className="text75" style={{ margin: '4px 0 0 0', fontSize: '13px' }}>
-                                            {c.tipo_atendimento || "Atendimento"}
-                                        </p>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginTop: '6px', flexWrap: 'wrap' }}>
+                                            <p className="text75" style={{ margin: 0, fontSize: '13px' }}>
+                                                {c.tipo_atendimento || "Atendimento"}{c.dentista?.nome ? ` · ${c.dentista.nome}` : ""}
+                                            </p>
+                                            {atendendo ? (
+                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: 'var(--PrimaryColorsTheme)', color: '#FFFFFF', padding: '2px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                                    <Stethoscope size={13} strokeWidth={2.2} /> Em atendimento
+                                                </span>
+                                            ) : (
+                                                <span style={{ color: 'var(--TextColor75)', fontSize: '12px', fontWeight: 600 }}>Aguardando</span>
+                                            )}
+                                        </div>
                                     </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

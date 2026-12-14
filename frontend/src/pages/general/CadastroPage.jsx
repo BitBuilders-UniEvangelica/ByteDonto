@@ -4,18 +4,19 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { apiRegistro } from "../../services/api";
 import { validarEmail } from "../../utils/formatters";
+import { useFeedback } from "../../hooks/useFeedback";
 import '../../styles/Auth.css';
 
 /* MAIN COMPONENT */
 function CadastroPage() {
     const navigate = useNavigate();
+    const { erroCampo, erroDoServidor } = useFeedback();
     const [form, setForm] = useState({
         nome: "",
         email: "",
         password: "",
         confirmPassword: "",
     });
-    const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
@@ -27,21 +28,20 @@ function CadastroPage() {
 
     async function handleSubmit(e) {
         e.preventDefault();
-        setError("");
         setSuccess("");
 
         if (!validarEmail(form.email)) {
-            setError("E-mail inválido.");
+            erroCampo("email", "E-mail inválido. Confira o endereço digitado.");
             return;
         }
 
         if (form.password.length < 8) {
-            setError("A senha deve ter no mínimo 8 caracteres.");
+            erroCampo("password", "A senha deve ter no mínimo 8 caracteres.");
             return;
         }
 
         if (form.password !== form.confirmPassword) {
-            setError("As senhas não coincidem.");
+            erroCampo(["password", "confirmPassword"], "As senhas não coincidem.");
             return;
         }
 
@@ -51,7 +51,7 @@ function CadastroPage() {
             setSuccess("Conta criada com sucesso! Redirecionando para o login...");
             setTimeout(() => navigate("/login"), 2000);
         } catch (err) {
-            setError(err.message || "Erro ao cadastrar.");
+            erroDoServidor(err.message || "Erro ao cadastrar.", { email: /e-?mail|cadastrad|existe|registered/i, password: /senha|password/i, nome: /nome/i }, "Não foi possível criar a conta");
         } finally {
             setLoading(false);
         }
@@ -149,7 +149,6 @@ function CadastroPage() {
                         </button>
                     </div>
 
-                    {error && <p className="auth-error">{error}</p>}
                     {success && (
                         <p style={{
                             color: "var(--SuccessText)",

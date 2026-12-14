@@ -1,13 +1,30 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
 import { apiMe } from "../services/api";
 import { supabase } from "../services/supabaseClient";
 import { AuthContext } from "./AuthContext";
+import { instalarInterceptorSessao, sessaoRenovada, EVENTO_SESSAO_EXPIRADA } from "../services/sessao";
+
+// Antes do primeiro fetch: um 401 em qualquer chamada leva de volta ao login.
+instalarInterceptorSessao();
 
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null);
     const [token, setToken] = useState(() => localStorage.getItem("token"));
     // Só há o que carregar se existir um token salvo para validar.
     const [loading, setLoading] = useState(() => Boolean(localStorage.getItem("token")));
+    const navigate = useNavigate();
+
+    /* Token vencido (401 em qualquer chamada): limpa a sessão e vai ao login. */
+    useEffect(() => {
+        function aoExpirar() {
+            setToken(null);
+            setUser(null);
+            navigate("/login", { replace: true });
+        }
+        window.addEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar);
+        return () => window.removeEventListener(EVENTO_SESSAO_EXPIRADA, aoExpirar);
+    }, [navigate]);
 
     /* Verifica se o token salvo ainda é válido ao carregar */
     useEffect(() => {
@@ -22,6 +39,7 @@ export function AuthProvider({ children }) {
     }, []);
 
     function login(tokenValue, userData) {
+        sessaoRenovada();
         localStorage.setItem("token", tokenValue);
         setToken(tokenValue);
         setUser(userData);
@@ -41,7 +59,7 @@ export function AuthProvider({ children }) {
         setToken(null);
         setUser(null);
         try {
-            await supabase.auth.signOut();
+            await supabase?.auth.signOut();
         } catch (e) {
             console.error(e);
         }

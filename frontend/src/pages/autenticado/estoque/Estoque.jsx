@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Pencil, Trash2, TriangleAlert } from "lucide-react";
+import { Pencil, Trash2, TriangleAlert, Package, ArrowLeftRight, List, TrendingDown } from "lucide-react";
+import MenuAcoes from "../../../components/menu/MenuAcoes";
 import { useAuth } from "../../../context/AuthContext";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { useRotas } from "../../../hooks/useRotas";
@@ -10,8 +11,8 @@ import {
 import { Banner } from "../../../components/feedback/Feedback";
 import PaginaEstoque from "../../../components/estoque/PaginaEstoque";
 import ModalItem from "../../../components/estoque/ModalItem";
-import ModalEntrada from "../../../components/estoque/ModalEntrada";
-import ModalFornecedores from "../../../components/estoque/ModalFornecedores";
+import SeletorAbas from "../../../components/abas/SeletorAbas";
+import { useMedia } from "../../../hooks/useMedia";
 import { CLASSE_STATUS, formatQtd } from "../../../components/estoque/estoqueUtils";
 
 const FILTROS = [
@@ -21,6 +22,11 @@ const FILTROS = [
     { id: "baixo", rotulo: "Estoque baixo" },
 ];
 const PERIODOS = [7, 30, 90];
+
+/* Abaixo desta largura a tabela e os quadros laterais ficariam empilhados
+   (ver .est-grid no CSS); então passam a ser exibidos um por vez, escolhidos
+   pelo seletor de abas — mesmo padrão da Agenda | Espera do dashboard. */
+const MEDIA_EMPILHADO = "(max-width: 1100px)";
 
 const precisaRepor = (i) => i.status === "Esgotado" || i.status === "Estoque baixo";
 
@@ -102,7 +108,7 @@ export default function Estoque() {
 
     const [busca, setBusca] = useState("");
     const [filtro, setFiltro] = useState("todos");
-    const [modal, setModal] = useState(null); // { tipo: "item" | "entrada" | "fornecedores", item? }
+    const [modal, setModal] = useState(null); // { tipo: "item", item? }
 
     function carregarItens() {
         if (!token) return;
@@ -143,17 +149,17 @@ export default function Estoque() {
 
     async function remover(item) {
         const ok = await confirmar({
-            titulo: `Remover ${item.nome}?`,
+            titulo: `Excluir ${item.nome}?`,
             mensagem: "O item sai da lista do estoque. Lotes e histórico de movimentações ficam guardados.",
-            acao: "Remover",
+            acao: "Excluir",
         });
         if (!ok) return;
         try {
             await apiRemoverItemEstoque(token, item.id);
             setItens(prev => prev.filter(i => i.id !== item.id));
-            toast({ tipo: "sucesso", titulo: "Item removido", mensagem: item.nome });
+            toast({ tipo: "sucesso", titulo: "Item excluído", mensagem: item.nome });
         } catch (e) {
-            toast({ tipo: "erro", titulo: "Não foi possível remover o item", mensagem: e.message });
+            toast({ tipo: "erro", titulo: "Não foi possível excluir o item", mensagem: e.message });
         }
     }
 
@@ -164,11 +170,16 @@ export default function Estoque() {
         carregarResumo();
     }
 
+    const totalAlertas = itens.filter(precisaRepor).length;
     const metricas = [
-        { rotulo: "Total de itens", valor: itens.length },
-        { rotulo: "Itens com estoque baixo", valor: itens.filter(precisaRepor).length, cor: "#C2410C" },
-        { rotulo: "Movimentações no mês", valor: resumo?.movimentacoes_mes },
+        { rotulo: "Total de itens", valor: itens.length, Icon: Package },
+        { rotulo: "Itens com estoque baixo", valor: totalAlertas, Icon: TriangleAlert, cor: "#C2410C" },
+        { rotulo: "Movimentações no mês", valor: resumo?.movimentacoes_mes, Icon: ArrowLeftRight },
     ];
+
+    const modoAbas = useMedia(MEDIA_EMPILHADO);
+    const [abaAtiva, setAbaAtiva] = useState("itens");
+    const mostrar = (id) => !modoAbas || abaAtiva === id;
 
     return (
         <PaginaEstoque>
@@ -181,22 +192,6 @@ export default function Estoque() {
                     onSalvo={(salvo) => aposSalvar(modal.item ? "Item atualizado" : "Item adicionado", salvo.nome)}
                 />
             )}
-            {modal?.tipo === "entrada" && (
-                <ModalEntrada
-                    itens={itens}
-                    fornecedores={fornecedores}
-                    onFornecedorCriado={carregarFornecedores}
-                    onFechar={() => setModal(null)}
-                    onSalvo={() => aposSalvar("Entrada registrada", "O saldo do item foi atualizado.")}
-                />
-            )}
-            {modal?.tipo === "fornecedores" && (
-                <ModalFornecedores
-                    fornecedores={fornecedores}
-                    onAlterado={carregarFornecedores}
-                    onFechar={() => setModal(null)}
-                />
-            )}
 
             <div className="est-header">
                 <div>
@@ -204,9 +199,8 @@ export default function Estoque() {
                     <p>Controle de produtos e materiais da clínica.</p>
                 </div>
                 <div className="est-acoes">
-                    <button type="button" className="est-btn" onClick={() => setModal({ tipo: "fornecedores" })}>Fornecedores</button>
+                    <button type="button" className="est-btn" onClick={() => navigate(rota("estoque/fornecedores"))}>Fornecedores</button>
                     <button type="button" className="est-btn" onClick={() => navigate(rota("estoque/historico"))}>Histórico</button>
-                    <button type="button" className="est-btn" onClick={() => setModal({ tipo: "entrada" })} disabled={itens.length === 0}>Nova entrada</button>
                     <button type="button" className="est-btn primario" onClick={() => setModal({ tipo: "item" })}>Novo Item</button>
                 </div>
             </div>
@@ -216,17 +210,38 @@ export default function Estoque() {
             )}
 
             <div className="est-metricas">
-                {metricas.map(m => (
-                    <div key={m.rotulo} className="est-card">
-                        <p className="est-metrica-rotulo">{m.rotulo}</p>
-                        <p className="est-metrica-valor" style={m.cor && m.valor > 0 ? { color: m.cor } : undefined}>
-                            {carregando || m.valor === undefined || m.valor === null ? "—" : m.valor}
-                        </p>
-                    </div>
-                ))}
+                {metricas.map(m => {
+                    const Icon = m.Icon;
+                    const alerta = m.cor && m.valor > 0;
+                    return (
+                        <div key={m.rotulo} className="est-card est-metrica">
+                            <div className="est-metrica-icone" style={alerta ? { background: "#FFEDD5", color: m.cor } : undefined}>
+                                <Icon size={20} strokeWidth={2} />
+                            </div>
+                            <p className="est-metrica-valor" style={alerta ? { color: m.cor } : undefined}>
+                                {carregando || m.valor === undefined || m.valor === null ? "—" : m.valor}
+                            </p>
+                            <p className="est-metrica-rotulo">{m.rotulo}</p>
+                        </div>
+                    );
+                })}
             </div>
 
+            {modoAbas && (
+                <SeletorAbas
+                    rotulo="Alternar entre itens, mais consumidos e alertas"
+                    ativa={abaAtiva}
+                    onMudar={setAbaAtiva}
+                    abas={[
+                        { id: "itens", label: "Itens", Icon: List, total: filtrados.length },
+                        { id: "consumidos", label: "Mais consumidos", Icon: TrendingDown },
+                        { id: "alertas", label: "Alertas", Icon: TriangleAlert, total: totalAlertas },
+                    ]}
+                />
+            )}
+
             <div className="est-grid">
+                {mostrar("itens") && (
                 <div className="est-card">
                     <div className="est-filtros">
                         <input
@@ -282,12 +297,13 @@ export default function Estoque() {
                                             <td className="num">{i.unidade}</td>
                                             <td><span className={`est-chip ${CLASSE_STATUS[i.status]}`}>{i.status}</span></td>
                                             <td className="acoes" onClick={e => e.stopPropagation()}>
-                                                <button type="button" className="est-btn-icone" title="Editar" aria-label={`Editar ${i.nome}`} onClick={() => setModal({ tipo: "item", item: i })}>
-                                                    <Pencil size={15} strokeWidth={2} />
-                                                </button>
-                                                <button type="button" className="est-btn-icone perigo" title="Remover" aria-label={`Remover ${i.nome}`} onClick={() => remover(i)}>
-                                                    <Trash2 size={15} strokeWidth={2} />
-                                                </button>
+                                                <MenuAcoes
+                                                    rotulo={`Ações de ${i.nome}`}
+                                                    itens={[
+                                                        { label: "Editar", Icon: Pencil, onClick: () => setModal({ tipo: "item", item: i }) },
+                                                        { label: "Excluir", Icon: Trash2, cor: "var(--DangerText)", onClick: () => remover(i) },
+                                                    ]}
+                                                />
                                             </td>
                                         </tr>
                                     ))}
@@ -296,11 +312,14 @@ export default function Estoque() {
                         </div>
                     )}
                 </div>
+                )}
 
+                {(mostrar("consumidos") || mostrar("alertas")) && (
                 <div className="est-lateral">
-                    <MaisConsumidos resumo={resumo} dias={dias} onDias={setDias} carregando={carregandoResumo} />
-                    <AlertaEstoque itens={itens} carregando={carregando} onAbrir={abrirItem} />
+                    {mostrar("consumidos") && <MaisConsumidos resumo={resumo} dias={dias} onDias={setDias} carregando={carregandoResumo} />}
+                    {mostrar("alertas") && <AlertaEstoque itens={itens} carregando={carregando} onAbrir={abrirItem} />}
                 </div>
+                )}
             </div>
         </PaginaEstoque>
     );

@@ -218,3 +218,43 @@ def test_permissao_estoque_pode_ser_revogada(client, cenario):
                      headers=auth(dono["token"]))
     assert r.status_code == 200, r.get_json()
     assert client.get(f"{BASE}/itens", headers=auth(recepcao["token"])).status_code == 403
+
+
+# ---- fornecedores: contatos -------------------------------------------------------
+
+@pytest.mark.parametrize("campo,valor", [
+    ("cnpj", "11.111.111/1111-11"), ("cnpj", "123"),
+    ("telefone", "1234"), ("email", "sem-arroba"), ("email", "a@b"),
+])
+def test_fornecedor_recusa_contato_invalido(client, cenario, campo, valor):
+    dono = cenario.dono()
+    r = client.post(f"{BASE}/fornecedores", headers=auth(dono["token"]), json={"nome": "Dental Sul", campo: valor})
+    assert r.status_code == 400, r.get_json()
+
+
+def test_fornecedor_grava_contatos_normalizados(client, cenario):
+    dono = cenario.dono()
+    h = auth(dono["token"])
+    r = client.post(f"{BASE}/fornecedores", headers=h, json={
+        "nome": "Dental Sul", "cnpj": "11.222.333/0001-81", "telefone": "(62) 99999-0000", "email": " Vendas@Dental.com "})
+    assert r.status_code == 201, r.get_json()
+    f = r.get_json()
+    assert (f["cnpj"], f["telefone"], f["email"]) == ("11222333000181", "62999990000", "vendas@dental.com")
+    # edição também valida; contato vazio continua permitido
+    assert client.put(f"{BASE}/fornecedores/{f['id']}", headers=h, json={"cnpj": "00.000.000/0000-00"}).status_code == 400
+    assert client.post(f"{BASE}/fornecedores", headers=h, json={"nome": "Sem contato", "cnpj": "", "email": ""}).status_code == 201
+
+
+def test_editar_fornecedor(client, cenario):
+    dono = cenario.dono()
+    h = auth(dono["token"])
+    a = client.post(f"{BASE}/fornecedores", headers=h, json={"nome": "Dental Sul"}).get_json()
+    client.post(f"{BASE}/fornecedores", headers=h, json={"nome": "Odonto Norte"})
+    r = client.put(f"{BASE}/fornecedores/{a['id']}", headers=h, json={
+        "nome": "Dental Sul LTDA", "cnpj": "11.222.333/0001-81", "telefone": "(62) 3333-4444", "email": ""})
+    assert r.status_code == 200, r.get_json()
+    f = r.get_json()
+    assert (f["nome"], f["cnpj"], f["telefone"], f["email"]) == ("Dental Sul LTDA", "11222333000181", "6233334444", None)
+    # mantém o próprio nome sem acusar duplicidade; nome de outro fornecedor é recusado
+    assert client.put(f"{BASE}/fornecedores/{a['id']}", headers=h, json={"nome": "Dental Sul LTDA"}).status_code == 200
+    assert client.put(f"{BASE}/fornecedores/{a['id']}", headers=h, json={"nome": "Odonto Norte"}).status_code == 409

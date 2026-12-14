@@ -8,7 +8,8 @@ Regras (ver também migrations/0002_agenda_e_documentos.sql, que as garante no b
   * Conflitos simultâneos: o trigger do banco serializa as gravações de agenda da
     clínica (advisory lock na transação) e confere o conflito depois do lock —
     a rota NÃO faz "consulta e depois grava" para decidir disponibilidade.
-  * Fluxo de status documentado: Agendado → Aguardando → Finalizado/Cancelado/Faltou
+  * Fluxo de status: Agendado → Aguardando → Em Atendimento → Finalizado
+    (Cancelado/Faltou em qualquer etapa antes do fim; ver TRANSICOES)
     (Agendado também vai direto a Cancelado/Faltou/Finalizado). Finalizado,
     Cancelado e Faltou são finais e o atendimento encerrado não é remarcado.
   * Paciente e clínica do atendimento não mudam (para trocar o paciente, cancele
@@ -26,7 +27,8 @@ from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify
 from app.database import supabase
 from app.auditoria import registrar_alteracao
-from app.horarios import inicio_do_dia, normalizar_entrada, para_banco, para_saida
+from app import horarios
+from app.horarios import inicio_do_dia, normalizar_entrada, para_banco, para_saida, validar_momento
 from app.paginacao import buscar_pagina, envelope, ler_paginacao, quer_paginacao
 from app import cache
 from app.validators import campo_obrigatorio, validar_enum
@@ -37,13 +39,20 @@ from app.auth_utils import (
 
 consultas_bp = Blueprint("consultas", __name__)
 
-STATUS_VALIDOS = {"Agendado", "Aguardando", "Cancelado", "Finalizado", "Faltou"}
+STATUS_VALIDOS = {"Agendado", "Aguardando", "Em Atendimento", "Cancelado", "Finalizado", "Faltou"}
 STATUS_FINAIS = {"Finalizado", "Cancelado", "Faltou"}
-# Transições permitidas (fluxo documentado + o que a agenda e o painel já fazem).
+# Transições permitidas (mesmas do trigger, migrations/0006):
+#   check-in (Aguardando) -> chamado (Em Atendimento) -> concluído (Finalizado).
+#   Em Atendimento pode voltar à fila (Aguardando).
 TRANSICOES = {
     "Agendado": {"Aguardando", "Faltou", "Cancelado", "Finalizado"},
-    "Aguardando": {"Finalizado", "Cancelado", "Faltou"},
+    "Aguardando": {"Em Atendimento", "Finalizado", "Cancelado", "Faltou"},
+    "Em Atendimento": {"Aguardando", "Finalizado", "Cancelado"},
 }
+
+# Sem check-in 12 h depois do horário marcado, o agendamento vira falta.
+# ("Atrasado" — mais de 30 min — é só exibição na tela, não é gravado.)
+HORAS_PARA_FALTA = 12
 PAPEIS_PROFISSIONAIS = {"Especialista", "Dono"}
 
 SELECT_COMPLETO = "*, pacientes(nome), dentista:usuarios!dentista_id(nome)"
@@ -107,8 +116,8 @@ def _exigir_permissao_atualizacao(ctx, payload):
         status = payload["status"]
         if status == "Cancelado":
             exigir_permissao(ctx, "cancelar_consultas")
-        elif status == "Finalizado":
-            # O dentista encerra o atendimento (painel do Especialista).
+        elif status in ("Finalizado", "Em Atendimento"):
+            # Chamar e encerrar o atendimento: recepção (agenda) ou dentista (painel).
             exigir_alguma_permissao(ctx, "editar_prontuario", "agendar_consultas")
         else:
             # Check-in, falta — fluxo da recepção.
@@ -243,6 +252,29 @@ def _validar_transicao(atual, payload):
     return None
 
 
+def _registrar_faltas_vencidas(clinica_id):
+    """Agendado sem check-in há mais de HORAS_PARA_FALTA horas vira 'Faltou'.
+
+    Não há agendador de tarefas: a regra é aplicada ao listar a agenda (toda tela
+    de agenda passa por aqui), então ninguém vê um agendamento "parado" no
+    passado. O trigger aceita Agendado -> Faltou. Devolve quantos mudaram."""
+    # horarios.agora() pelo módulo (não importado solto) para os testes poderem fixar o relógio.
+    limite = para_banco((horarios.agora() - timedelta(hours=HORAS_PARA_FALTA)).isoformat(timespec="seconds"))
+    res = (
+        supabase.table("atendimentos")
+        .update({"status": "Faltou"})
+        .eq("clinica_id", clinica_id)
+        .eq("status", "Agendado")
+        .lt("data_agendada", limite)
+        .execute()
+    )
+    mudou = len(res.data or [])
+    if mudou:
+        # A agenda e a lista de pacientes ficam em cache: descarta o que mudou.
+        cache.invalidar(*cache.INVALIDA_POR_MODULO["consultas"])
+    return mudou
+
+
 @consultas_bp.route("/", methods=["GET"])
 def listar_consultas():
     token = get_token(request)
@@ -262,6 +294,7 @@ def listar_consultas():
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
         paciente_id = request.args.get("paciente_id")
+        _registrar_faltas_vencidas(clinica_id)
 
         def montar(count=None):
             query = (
@@ -309,9 +342,11 @@ def agendar_consulta():
 
         try:
             campo_obrigatorio(data.get("paciente_id"), "paciente_id")
-            data_agendada = para_banco(normalizar_entrada(data.get("data_agendada")))
+            horario = normalizar_entrada(data.get("data_agendada"))
             status = data.get("status") or "Agendado"
             validar_enum(status, STATUS_VALIDOS, "status")
+            validar_momento(horario, status)
+            data_agendada = para_banco(horario)
             duracao = _validar_duracao(data.get("duracao_minutos"))
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
@@ -438,6 +473,16 @@ def atualizar_consulta(consulta_id):
         erro = _validar_transicao(atual.data, payload)
         if erro:
             return erro
+
+        # Remarcação: o novo horário precisa ser coerente com o status resultante
+        # (não dá para remarcar um agendamento para o passado). Só vale quando o
+        # horário muda de fato, para não travar check-in/finalização de consultas
+        # cujo horário já passou.
+        if "data_agendada" in payload and para_saida(payload["data_agendada"]) != para_saida(atual.data.get("data_agendada")):
+            try:
+                validar_momento(para_saida(payload["data_agendada"]), payload.get("status", atual.data.get("status") or "Agendado"))
+            except ValueError as e:
+                return jsonify({"error": str(e)}), 400
 
         payload["updated_by"] = user_id
         payload["updated_at"] = datetime.now(timezone.utc).isoformat()

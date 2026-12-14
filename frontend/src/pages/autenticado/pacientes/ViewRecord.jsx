@@ -11,24 +11,64 @@ import RegistroClinico from "../../../components/registro/RegistroClinico";
 import PlanoDeTratamento from "../../../components/plano/PlanoDeTratamento";
 import GaleriaImagens from "../../../components/imagens/GaleriaImagens";
 import PainelClinico from "../../../components/clinico/PainelClinico";
-import { UserRound, Printer, Plus, X, AlertTriangle, Check } from "lucide-react";
+import { UserRound, Printer, Plus, X, AlertTriangle, Check, Trash2 } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { BlocoCarregando, EstadoErro } from "../../../components/feedback/Feedback";
 import "../../../styles/clinic.css";
 import "../../../styles/Forms.css";
-import { formatDate, calcIdade, idadeLabel } from "../../../utils/formatters";
+import { formatDate, calcIdade, idadeLabel, hojeLocal, dataValida } from "../../../utils/formatters";
+
+/* Escapa texto digitado antes de montar o HTML da impressão. */
+const escaparHtml = (t) => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const MED_VAZIO = { nome: "", posologia: "", duracao: "" };
+const medEmBranco = (m) => !m.nome.trim() && !m.posologia.trim() && !m.duracao.trim();
+
+/* Regras para imprimir:
+   - precisa de pelo menos um medicamento OU de orientações gerais;
+   - todo medicamento iniciado (posologia ou duração preenchida) precisa do nome.
+   Linhas totalmente em branco são ignoradas. */
+function problemasDoReceituario(medicamentos, orientacoes) {
+    const semNome = medicamentos
+        .map((m, i) => (!medEmBranco(m) && !m.nome.trim() ? i : -1))
+        .filter(i => i >= 0);
+    if (semNome.length) {
+        return { semNome, mensagem: `Informe o nome do medicamento ${semNome.map(i => i + 1).join(", ")}.` };
+    }
+    const temMedicamento = medicamentos.some(m => m.nome.trim());
+    if (!temMedicamento && !orientacoes.trim()) {
+        return { semNome: [], mensagem: "Adicione ao menos um medicamento ou escreva orientações gerais para imprimir." };
+    }
+    return null;
+}
 
 function Receituario({ paciente, dentista }) {
-    const [medicamentos, setMedicamentos] = useState([{ nome:"", posologia:"", duracao:"" }]);
+    const [medicamentos, setMedicamentos] = useState([{ ...MED_VAZIO }]);
     const [orientacoes, setOrientacoes] = useState("");
+    const [tentouImprimir, setTentouImprimir] = useState(false);
+    const { toast } = useFeedback();
 
-    function addMed() { setMedicamentos(p=>[...p,{nome:"",posologia:"",duracao:""}]); }
-    function removeMed(i) { setMedicamentos(p=>p.filter((_,j)=>j!==i)); }
-    function updateMed(i,f,v) { setMedicamentos(p=>p.map((m,j)=>j===i?{...m,[f]:v}:m)); }
+    function addMed() { setMedicamentos(p => [...p, { ...MED_VAZIO }]); }
+    function removeMed(i) { setMedicamentos(p => p.filter((_, j) => j !== i)); }
+    function updateMed(i, f, v) { setMedicamentos(p => p.map((m, j) => j === i ? { ...m, [f]: v } : m)); }
+
+    const problema = problemasDoReceituario(medicamentos, orientacoes);
+    // Os erros só aparecem depois da primeira tentativa de imprimir.
+    const destacar = tentouImprimir ? problema : null;
 
     function imprimir() {
-        const w = window.open("","_blank","width=800,height=600");
+        setTentouImprimir(true);
+        if (problema) {
+            toast({ tipo: "erro", titulo: "Receituário incompleto", mensagem: problema.mensagem });
+            return;
+        }
+        const w = window.open("", "_blank", "width=800,height=600");
+        if (!w) {
+            toast({ tipo: "erro", titulo: "Não foi possível abrir a impressão", mensagem: "Permita pop-ups para este site e tente novamente." });
+            return;
+        }
         const hoje = new Date().toLocaleDateString("pt-BR");
+        const meds = medicamentos.filter(m => m.nome.trim());
         w.document.write(`
             <html><head><title>Receituário</title><style>
                 body{font-family:Arial,sans-serif;max-width:700px;margin:40px auto;color:#111}
@@ -37,15 +77,15 @@ function Receituario({ paciente, dentista }) {
                 .footer{margin-top:60px;border-top:1px solid #ccc;padding-top:16px;font-size:13px;color:#666}
             </style></head><body>
             <h2>Receituário Odontológico</h2>
-            <p><strong>Paciente:</strong> ${paciente?.nome || ""} &nbsp;&nbsp; <strong>Data:</strong> ${hoje}</p>
-            ${medicamentos.filter(m=>m.nome).map((m,i)=>`
-                <div class="med"><strong>${i+1}. ${m.nome}</strong><br/>
-                ${m.posologia?`<span>Posologia: ${m.posologia}</span><br/>`:""}
-                ${m.duracao?`<span>Duração: ${m.duracao}</span>`:""}
+            <p><strong>Paciente:</strong> ${escaparHtml(paciente?.nome)} &nbsp;&nbsp; <strong>Data:</strong> ${hoje}</p>
+            ${meds.map((m, i) => `
+                <div class="med"><strong>${i + 1}. ${escaparHtml(m.nome.trim())}</strong><br/>
+                ${m.posologia.trim() ? `<span>Posologia: ${escaparHtml(m.posologia.trim())}</span><br/>` : ""}
+                ${m.duracao.trim() ? `<span>Duração: ${escaparHtml(m.duracao.trim())}</span>` : ""}
                 </div>`).join("")}
-            ${orientacoes?`<p><strong>Orientações:</strong><br/>${orientacoes.replace(/\n/g,"<br/>")}</p>`:""}
+            ${orientacoes.trim() ? `<p><strong>Orientações:</strong><br/>${escaparHtml(orientacoes.trim()).replace(/\n/g, "<br/>")}</p>` : ""}
             <div class="footer">
-                <p>Dr(a). ${dentista || ""}</p>
+                <p>Dr(a). ${escaparHtml(dentista)}</p>
                 <div style="margin-top:40px;border-top:1px solid #999;width:280px;text-align:center;padding-top:8px">Assinatura</div>
             </div>
             </body></html>`);
@@ -53,35 +93,47 @@ function Receituario({ paciente, dentista }) {
         w.print();
     }
 
+    const estiloCampo = { padding: "8px 10px", borderRadius: "var(--radius-sm)", border: "1px solid var(--LineColor)", fontSize: "13px" };
+
     return (
         <div>
-            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"1.5rem"}}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "1.5rem" }}>
                 <div>
-                    <h3 style={{margin:"0 0 4px 0",color:"var(--PrimaryColorsTheme)"}}>Receituário</h3>
-                    <p style={{margin:0,fontSize:"13px",color:"var(--TextColor75)"}}>Preencha e imprima uma prescrição para o paciente.</p>
+                    <h3 style={{ margin: "0 0 4px 0", color: "var(--PrimaryColorsTheme)" }}>Receituário</h3>
+                    <p style={{ margin: 0, fontSize: "13px", color: "var(--TextColor75)" }}>Adicione medicamentos e/ou orientações gerais e imprima a prescrição.</p>
                 </div>
-                <button onClick={imprimir} style={{display:"flex",alignItems:"center",gap:"8px",padding:"10px 24px",background:"var(--PrimaryColorsTheme)",color:"white",border:"none",borderRadius:"var(--radius-md)",fontWeight:700,cursor:"pointer"}}>
+                <button type="button" onClick={imprimir} aria-disabled={Boolean(problema)} title={problema ? problema.mensagem : "Imprimir receituário"}
+                    style={{ display: "flex", alignItems: "center", gap: "8px", padding: "10px 24px", background: "var(--PrimaryColorsTheme)", color: "white", border: "none", borderRadius: "var(--radius-md)", fontWeight: 700, cursor: problema ? "not-allowed" : "pointer", opacity: problema ? 0.55 : 1 }}>
                     <Printer size={18} strokeWidth={2} /> Imprimir Receituário
                 </button>
             </div>
 
-            <div style={{display:"flex",flexDirection:"column",gap:"12px",marginBottom:"1.5rem"}}>
-                {medicamentos.map((m,i)=>(
-                    <div key={i} style={{display:"grid",gridTemplateColumns:"2fr 2fr 1fr 36px",gap:"8px",background:"var(--ThemeColor)",border:"1px solid var(--LineColor)",borderRadius:"var(--radius-md)",padding:"12px",alignItems:"center"}}>
-                        <input value={m.nome} onChange={e=>updateMed(i,"nome",e.target.value)} placeholder="Medicamento (ex: Amoxicilina 500mg)" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                        <input value={m.posologia} onChange={e=>updateMed(i,"posologia",e.target.value)} placeholder="Posologia (ex: 1 comprimido 8/8h)" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                        <input value={m.duracao} onChange={e=>updateMed(i,"duracao",e.target.value)} placeholder="Duração (ex: 7 dias)" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                        <button aria-label="Remover medicamento" onClick={()=>removeMed(i)} style={{background:"var(--DangerBack)",color:"var(--DangerText)",border:"none",borderRadius:"var(--radius-sm)",width:"36px",height:"36px",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><X size={16} strokeWidth={2.5} /></button>
-                    </div>
-                ))}
-                <button onClick={addMed} style={{display:"flex",alignItems:"center",gap:"6px",alignSelf:"flex-start",fontSize:"13px",color:"var(--PrimaryColorsTheme)",background:"none",border:"1px dashed var(--PrimaryColorsTheme)",borderRadius:"var(--radius-sm)",padding:"8px 14px",cursor:"pointer",fontWeight:600}}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "1.5rem" }}>
+                {medicamentos.map((m, i) => {
+                    const nomeInvalido = destacar?.semNome.includes(i);
+                    return (
+                        <div key={i} style={{ display: "grid", gridTemplateColumns: "2fr 2fr 1fr auto", gap: "8px", background: "var(--ThemeColor)", border: "1px solid var(--LineColor)", borderRadius: "var(--radius-md)", padding: "12px", alignItems: "center" }}>
+                            <input value={m.nome} onChange={e => updateMed(i, "nome", e.target.value)}
+                                placeholder="Medicamento * (ex: Amoxicilina 500mg)" aria-label={`Nome do medicamento ${i + 1} (obrigatório)`} aria-invalid={nomeInvalido || undefined}
+                                style={estiloCampo} />
+                            <input value={m.posologia} onChange={e => updateMed(i, "posologia", e.target.value)} placeholder="Posologia (ex: 1 comprimido 8/8h)" aria-label={`Posologia do medicamento ${i + 1}`} style={estiloCampo} />
+                            <input value={m.duracao} onChange={e => updateMed(i, "duracao", e.target.value)} placeholder="Duração (ex: 7 dias)" aria-label={`Duração do medicamento ${i + 1}`} style={estiloCampo} />
+                            <button type="button" aria-label={`Excluir medicamento ${i + 1}`} title="Excluir medicamento" onClick={() => removeMed(i)}
+                                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", height: "36px", padding: "0 12px", background: "var(--DangerBack)", color: "var(--DangerText)", border: "1px solid transparent", borderRadius: "var(--radius-sm)", cursor: "pointer", fontSize: "13px", fontWeight: 700, fontFamily: "inherit" }}>
+                                <Trash2 size={16} strokeWidth={2} /> Excluir
+                            </button>
+                        </div>
+                    );
+                })}
+                <button type="button" onClick={addMed} style={{ display: "flex", alignItems: "center", gap: "6px", alignSelf: "flex-start", fontSize: "13px", color: "var(--PrimaryColorsTheme)", background: "none", border: "1px dashed var(--PrimaryColorsTheme)", borderRadius: "var(--radius-sm)", padding: "8px 14px", cursor: "pointer", fontWeight: 600 }}>
                     <Plus size={16} strokeWidth={2.5} /> Adicionar medicamento
                 </button>
             </div>
 
             <div>
-                <p style={{margin:"0 0 6px 0",fontWeight:700,fontSize:"13px",color:"var(--TextColor75)"}}>Orientações Gerais</p>
-                <textarea value={orientacoes} onChange={e=>setOrientacoes(e.target.value)} rows={3} placeholder="Ex: Evitar alimentos duros nas próximas 24h, não fumar..." style={{width:"100%",padding:"10px 12px",borderRadius:"8px",border:"1px solid var(--LineColor)",fontSize:"14px",resize:"vertical",fontFamily:"inherit",boxSizing:"border-box"}} />
+                <p style={{ margin: "0 0 6px 0", fontWeight: 700, fontSize: "13px", color: "var(--TextColor75)" }}>Orientações Gerais</p>
+                <textarea value={orientacoes} onChange={e => setOrientacoes(e.target.value)} rows={3}
+                    aria-label="Orientações gerais" aria-invalid={(destacar && !destacar.semNome.length) || undefined} placeholder="Ex: Evitar alimentos duros nas próximas 24h, não fumar..." style={{ width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid var(--LineColor)", fontSize: "14px", resize: "vertical", fontFamily: "inherit", boxSizing: "border-box" }} />
             </div>
         </div>
     );
@@ -134,6 +186,11 @@ export default function SpecialistViewRecord() {
 
     async function handleSalvarAnamnese(e) {
         e.preventDefault();
+        const pressaoData = anamneseForm.pressao_data;
+        if (pressaoData && (!dataValida(pressaoData) || pressaoData > hojeLocal())) {
+            toast({ tipo: "erro", titulo: "Data da aferição inválida", mensagem: "A data da aferição da pressão não pode estar no futuro." });
+            return;
+        }
         setSalvandoAnamnese(true);
         setAnamneseSucesso(false);
         try {
@@ -365,7 +422,7 @@ export default function SpecialistViewRecord() {
                                 </div>
                                 <div>
                                     <p style={{fontWeight: 700, margin: '0 0 8px 0', color: 'var(--TextColor75)', fontSize: '13px'}}>Data da aferição</p>
-                                    <input type="date" style={{width: '100%'}}
+                                    <input type="date" style={{width: '100%'}} max={hojeLocal()}
                                         value={anamneseForm.pressao_data || ""}
                                         onChange={e => setAnamneseForm(p => ({ ...p, pressao_data: e.target.value }))} />
                                 </div>

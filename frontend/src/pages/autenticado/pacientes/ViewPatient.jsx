@@ -3,9 +3,6 @@ import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import {
     apiGetPaciente,
-    apiGetImagens,
-    apiUploadImagem,
-    apiDeletarImagem,
     apiGetFinanceiro,
     apiCriarLancamento,
     apiGetConsultas,
@@ -15,8 +12,9 @@ import SideBar from "../../../components/bar/SideBar";
 import { useReceptionSidebar } from "../../../hooks/useSidebar";
 import { useRotas } from "../../../hooks/useRotas";
 import { usePermissao } from "../../../hooks/usePermissao";
+import GaleriaImagens from "../../../components/imagens/GaleriaImagens";
 import TermoConsentimento from "../../../components/consentimento/TermoConsentimento";
-import { UserRound, Upload, FileText, AlertTriangle, X, Pencil, Stethoscope } from "lucide-react";
+import { UserRound, AlertTriangle, Pencil, Stethoscope } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { BlocoCarregando, EstadoErro } from "../../../components/feedback/Feedback";
 import "../../../styles/clinic.css";
@@ -32,12 +30,6 @@ export default function ViewPatient() {
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState("historico");
 
-    // Arquivos & Imagens
-    const [imagens, setImagens] = useState([]);
-    const [imagensLoading, setImagensLoading] = useState(false);
-    const [imagensErro, setImagensErro] = useState("");
-    const [uploading, setUploading] = useState(false);
-
     // Financeiro
     const [lancamentos, setLancamentos] = useState([]);
     const [financeiroLoading, setFinanceiroLoading] = useState(false);
@@ -46,7 +38,6 @@ export default function ViewPatient() {
     const [formaPagamento, setFormaPagamento] = useState("Pix");
     const [statusPagamento, setStatusPagamento] = useState("Pago");
     const [salvandoCobranca, setSalvandoCobranca] = useState(false);
-    const [cobrancaErro, setCobrancaErro] = useState("");
 
     // Histórico — timeline de atendimentos
     const [atendimentos, setAtendimentos] = useState([]);
@@ -54,7 +45,7 @@ export default function ViewPatient() {
     // Menu da recepção
     const opc_bar = useReceptionSidebar("patients");
     const { estilo, rota } = useRotas();
-    const { toast, confirmar } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
     const navigate = useNavigate();
 
     // Acesso ao prontuário clínico (odontograma, plano de tratamento).
@@ -82,21 +73,6 @@ export default function ViewPatient() {
 
         fetchPaciente();
     }, [pacienteId, token]);
-
-    const carregarImagens = async () => {
-        if (!pacienteId) return;
-        setImagensLoading(true);
-        setImagensErro("");
-        try {
-            const data = await apiGetImagens(token, pacienteId);
-            setImagens(Array.isArray(data) ? data : []);
-        } catch (error) {
-            console.error("Erro ao buscar imagens", error);
-            setImagensErro("Não foi possível carregar os arquivos.");
-        } finally {
-            setImagensLoading(false);
-        }
-    };
 
     const carregarFinanceiro = async () => {
         if (!pacienteId) return;
@@ -133,52 +109,15 @@ export default function ViewPatient() {
     // Carrega dados conforme a aba ativa
     useEffect(() => {
         if (!pacienteId) return;
-        if (activeTab === "arquivos") carregarImagens();
         if (activeTab === "financeiro" && podeVerFinanceiro) carregarFinanceiro();
         if (activeTab === "historico") carregarAtendimentos();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab, pacienteId, token]);
 
-    const handleUpload = async (e) => {
-        const file = e.target.files && e.target.files[0];
-        e.target.value = "";
-        if (!file) return;
-        setUploading(true);
-        setImagensErro("");
-        try {
-            await apiUploadImagem(token, pacienteId, file);
-            await carregarImagens();
-            toast({ tipo: "sucesso", titulo: "Arquivo enviado", mensagem: file.name });
-        } catch (error) {
-            console.error("Erro no upload", error);
-            setImagensErro("Não foi possível enviar o arquivo. Verifique se o armazenamento está configurado.");
-        } finally {
-            setUploading(false);
-        }
-    };
-
-    const handleDeletarImagem = async (imagemId) => {
-        const ok = await confirmar({
-            titulo: "Remover arquivo?",
-            mensagem: "O arquivo será removido da ficha do paciente. Esta ação não pode ser desfeita.",
-        });
-        if (!ok) return;
-        setImagensErro("");
-        try {
-            await apiDeletarImagem(token, imagemId);
-            await carregarImagens();
-            toast({ tipo: "sucesso", titulo: "Arquivo removido" });
-        } catch (error) {
-            console.error("Erro ao deletar imagem", error);
-            toast({ tipo: "erro", titulo: "Não foi possível remover o arquivo", mensagem: "Tente novamente em instantes." });
-        }
-    };
-
     const handleSalvarCobranca = async () => {
-        setCobrancaErro("");
         const valor = Number(String(valorCobranca).replace(",", "."));
         if (!valor || valor <= 0) {
-            setCobrancaErro("Informe um valor válido maior que zero.");
+            erroCampo("cob-valor", "Informe um valor válido maior que zero.");
             return;
         }
         setSalvandoCobranca(true);
@@ -198,7 +137,7 @@ export default function ViewPatient() {
             toast({ tipo: "sucesso", titulo: "Cobrança registrada", mensagem: `R$ ${valor.toFixed(2).replace(".", ",")} · ${statusPagamento}` });
         } catch (error) {
             console.error("Erro ao salvar cobrança", error);
-            setCobrancaErro(error.message || "Não foi possível salvar a cobrança.");
+            erroDoServidor(error.message || "Não foi possível salvar a cobrança.", { "cob-valor": /valor/i }, "Não foi possível salvar a cobrança");
         } finally {
             setSalvandoCobranca(false);
         }
@@ -421,52 +360,7 @@ export default function ViewPatient() {
                 {/* ABA 3: ARQUIVOS (Laudos, Raio-X) */}
                 {activeTab === "arquivos" && (
                     <div className="forms-section" style={{animation: 'fadeIn 0.3s'}}>
-                        <div className="pv-imagens-header">
-                            <h3 style={{color: 'var(--PrimaryColorsTheme)', margin: 0}}>Imagens e Laudos</h3>
-                            <label className="submit" style={{cursor: uploading ? 'wait' : 'pointer', margin: 0, opacity: uploading ? 0.7 : 1, display: 'inline-flex', alignItems: 'center', gap: '8px'}}>
-                                <Upload size={16} strokeWidth={2} /> {uploading ? "Enviando..." : "Fazer Upload Novo"}
-                                <input type="file" style={{display: 'none'}} onChange={handleUpload} disabled={uploading} />
-                            </label>
-                        </div>
-
-                        {imagensErro && (
-                            <div style={{background: 'var(--DangerBack)', border: '1px solid var(--DangerText)', padding: '0.75rem 1rem', borderRadius: '12px', color: 'var(--DangerText)', marginBottom: '1.5rem', fontSize: '14px'}}>
-                                {imagensErro}
-                            </div>
-                        )}
-
-                        {imagensLoading ? (
-                            <BlocoCarregando texto="Carregando arquivos..." />
-                        ) : imagens.length === 0 ? (
-                            <p style={{color: 'var(--TextColor75)'}}>Nenhum arquivo ou imagem enviado para este paciente.</p>
-                        ) : (
-                            <div className="pv-grid-imagens">
-                                {imagens.map((img) => {
-                                    const isImagem = /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(img.nome || img.url || "");
-                                    return (
-                                        <div key={img.id} style={{border: '1px solid var(--LineColor)', borderRadius: '12px', padding: '1rem', textAlign: 'center', background: 'white', boxShadow: 'var(--shadow-sm)'}}>
-                                            <a href={img.url} target="_blank" rel="noopener noreferrer" style={{textDecoration: 'none'}}>
-                                                <div style={{width: '100%', height: '120px', background: 'var(--BackColor)', borderRadius: '8px', marginBottom: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--TextColor75)', overflow: 'hidden'}}>
-                                                    {isImagem ? (
-                                                        <img src={img.url} alt={img.nome} style={{width: '100%', height: '100%', objectFit: 'cover'}} />
-                                                    ) : <FileText size={40} strokeWidth={1.5} />}
-                                                </div>
-                                            </a>
-                                            <p style={{fontWeight: 700, margin: '0 0 4px 0', fontSize: '14px', wordBreak: 'break-word'}}>{img.nome || "Arquivo"}</p>
-                                            <p style={{color: 'var(--TextColor75)', margin: '0 0 8px 0', fontSize: '12px'}}>
-                                                {img.created_at ? formatDate(img.created_at) : ""}
-                                            </p>
-                                            <button
-                                                onClick={() => handleDeletarImagem(img.id)}
-                                                style={{background: 'var(--DangerBack)', color: 'var(--DangerText)', border: '1px solid var(--DangerText)', borderRadius: '8px', padding: '4px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px'}}
-                                            >
-                                                <X size={13} strokeWidth={2.5} /> Remover
-                                            </button>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
+                        <GaleriaImagens pacienteId={pacienteId} token={token} />
                     </div>
                 )}
 
@@ -489,8 +383,9 @@ export default function ViewPatient() {
                                     </div>
                                     <div className="flex-inpus">
                                         <div className="field" style={{margin: 0}}>
-                                            <label>Valor Cobrado (R$)</label>
+                                            <label htmlFor="cob-valor">Valor Cobrado (R$)</label>
                                             <input
+                                                id="cob-valor"
                                                 type="number"
                                                 placeholder="Ex: 350,00"
                                                 style={{width: '100%'}}
@@ -524,9 +419,6 @@ export default function ViewPatient() {
                                             </select>
                                         </div>
                                     </div>
-                                    {cobrancaErro && (
-                                        <p style={{color: 'var(--DangerText)', fontSize: '13px', margin: '1rem 0 0 0'}}>{cobrancaErro}</p>
-                                    )}
                                     <button
                                         className="submit"
                                         style={{marginTop: '1.5rem', width: '100%', opacity: salvandoCobranca ? 0.7 : 1}}

@@ -14,7 +14,7 @@ import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import { useSidebar } from "../../../hooks/useSidebar";
 import { useRotas } from "../../../hooks/useRotas";
-import { formatCurrency, formatDate } from "../../../utils/formatters";
+import { formatCurrency, formatDate, hojeLocal } from "../../../utils/formatters";
 import { FilePlus, AlertTriangle } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
@@ -131,21 +131,20 @@ function Financial() {
     const [dentistas, setDentistas] = useState([]);
     const [loading, setLoading] = useState(true);
     const [erroCarregar, setErroCarregar] = useState(false);
-    const { toast } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
     const [filtroStatus, setFiltroStatus] = useState("Todos");
 
     /* modal novo lançamento */
     const [showModal, setShowModal] = useState(false);
     const [form, setForm] = useState(FORM_INICIAL);
     const [enviando, setEnviando] = useState(false);
-    const [erroForm, setErroForm] = useState(null);
 
     /* atualizando status inline */
     const [atualizando, setAtualizando] = useState(null); // id do lançamento em atualização
 
     /* repasses (mensal por dentista) */
     const [repasses, setRepasses] = useState(null);
-    const [repassesMes, setRepassesMes] = useState(() => new Date().toISOString().slice(0, 7));
+    const [repassesMes, setRepassesMes] = useState(() => hojeLocal().slice(0, 7));
     const [repassesLoading, setRepassesLoading] = useState(false);
 
     /* Lista paginada: o servidor devolve só a página (20 lançamentos) já filtrada por status. */
@@ -217,22 +216,20 @@ function Financial() {
     /* handlers */
     function abrirModal() {
         setForm(FORM_INICIAL);
-        setErroForm(null);
         setShowModal(true);
     }
 
     async function handleCriar(e) {
         e.preventDefault();
         if (!form.paciente_id) {
-            setErroForm("Selecione o paciente do lançamento.");
+            erroCampo("fin-paciente", "Selecione o paciente do lançamento.");
             return;
         }
         if (!form.valor || Number(form.valor) <= 0) {
-            setErroForm("Informe um valor válido.");
+            erroCampo("fin-valor", "Informe um valor maior que zero.");
             return;
         }
         setEnviando(true);
-        setErroForm(null);
         try {
             await apiCriarLancamento(token, {
                 paciente_id: form.paciente_id,
@@ -254,7 +251,7 @@ function Financial() {
                 mensagem: [formatCurrency(Number(form.valor)), paciente?.nome, form.status_pagamento].filter(Boolean).join(" · "),
             });
         } catch (err) {
-            setErroForm(err.message);
+            erroDoServidor(err.message, { "fin-valor": /valor/i, "fin-paciente": /paciente/i, "fin-dentista": /dentista/i }, "Não foi possível salvar o lançamento");
         } finally {
             setEnviando(false);
         }
@@ -284,7 +281,7 @@ function Financial() {
 
                 {/* ---- MODAL NOVO LANÇAMENTO ---- */}
                 {showModal && (
-                    <div className="modal-overlay" style={{ zIndex: 9999 }}>
+                    <div className="modal-overlay">
                         <div className="modal-caixa" style={{ background: "var(--ThemeColor)", padding: "2rem", borderRadius: "16px", width: "100%", maxWidth: "600px", boxShadow: "0 20px 40px -12px rgba(15,23,42,0.2)", animation: "fadeIn 0.2s", border: "1px solid var(--LineColor)" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "2rem" }}>
                                 <div>
@@ -295,15 +292,10 @@ function Financial() {
                             </div>
 
                             <form onSubmit={handleCriar} className="forms-section" style={{ padding: 0 }}>
-                                {erroForm && (
-                                    <div style={{ background: "var(--DangerBack)", color: "var(--DangerText)", padding: "10px 14px", borderRadius: "8px", marginBottom: "1rem", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
-                                        <AlertTriangle size={16} strokeWidth={2} /> {erroForm}
-                                    </div>
-                                )}
 
                                 <div className="field" style={{ marginBottom: "1rem" }}>
-                                    <label>Paciente *</label>
-                                    <select style={{ width: "100%" }} required value={form.paciente_id} onChange={e => setForm(p => ({ ...p, paciente_id: e.target.value }))}>
+                                    <label htmlFor="fin-paciente">Paciente *</label>
+                                    <select id="fin-paciente" style={{ width: "100%" }} required value={form.paciente_id} onChange={e => setForm(p => ({ ...p, paciente_id: e.target.value }))}>
                                         <option value="">Selecione o paciente...</option>
                                         {pacientes.map(p => (
                                             <option key={p.id} value={p.id}>{p.nome}</option>
@@ -312,8 +304,8 @@ function Financial() {
                                 </div>
 
                                 <div className="field" style={{ marginBottom: "1rem" }}>
-                                    <label>Dentista responsável</label>
-                                    <select style={{ width: "100%" }} value={form.dentista_responsavel} onChange={e => setForm(p => ({ ...p, dentista_responsavel: e.target.value }))}>
+                                    <label htmlFor="fin-dentista">Dentista responsável</label>
+                                    <select id="fin-dentista" style={{ width: "100%" }} value={form.dentista_responsavel} onChange={e => setForm(p => ({ ...p, dentista_responsavel: e.target.value }))}>
                                         <option value="">Selecione (opcional)...</option>
                                         {dentistas.map(d => (
                                             <option key={d.id} value={d.id}>{d.nome}</option>
@@ -323,8 +315,8 @@ function Financial() {
 
                                 <div className="flex-inpus" style={{ display: "flex", gap: "1rem" }}>
                                     <div className="field" style={{ flex: 1 }}>
-                                        <label>Valor (R$) *</label>
-                                        <input type="number" min="0" step="0.01" required placeholder="0,00" style={{ width: "100%" }} value={form.valor} onChange={e => setForm(p => ({ ...p, valor: e.target.value }))} />
+                                        <label htmlFor="fin-valor">Valor (R$) *</label>
+                                        <input id="fin-valor" type="number" min="0" step="0.01" required placeholder="0,00" style={{ width: "100%" }} value={form.valor} onChange={e => setForm(p => ({ ...p, valor: e.target.value }))} />
                                     </div>
                                     <div className="field" style={{ flex: 1 }}>
                                         <label>Forma de Pagamento</label>

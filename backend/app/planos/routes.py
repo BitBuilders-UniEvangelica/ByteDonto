@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from app.database import supabase
-from app.validators import campo_obrigatorio
+from app.validators import VALOR_MAXIMO, campo_obrigatorio, numero_finito
 from app.auth_utils import (
     get_token, get_contexto, exigir_clinica, exigir_permissao,
     pertence_a_clinica, tratar_erro,
@@ -73,12 +73,18 @@ def criar_plano():
             campo_obrigatorio(data.get("paciente_id"), "paciente_id")
             for idx, item in enumerate(itens_payload):
                 try:
-                    quantidade = float(item.get("quantidade", 1) or 1)
-                    valor_unitario = float(item.get("valor_unitario", 0) or 0)
-                except (TypeError, ValueError):
+                    quantidade = numero_finito(item.get("quantidade", 1) or 1)
+                    valor_unitario = numero_finito(item.get("valor_unitario", 0) or 0)
+                    if valor_unitario > VALOR_MAXIMO or quantidade > 1_000_000:
+                        raise ValueError
+                except ValueError:
                     raise ValueError(f"Item {idx + 1}: quantidade e valor unitário devem ser numéricos.")
                 if quantidade <= 0:
                     raise ValueError(f"Item {idx + 1}: a quantidade deve ser maior que zero.")
+                # A coluna é INTEGER e a cobrança multiplica por int(): 1,5 virava 1.
+                if quantidade != int(quantidade):
+                    raise ValueError(f"Item {idx + 1}: a quantidade deve ser um número inteiro.")
+                quantidade = int(quantidade)
                 if valor_unitario < 0:
                     raise ValueError(f"Item {idx + 1}: o valor unitário não pode ser negativo.")
                 itens_limpos.append({

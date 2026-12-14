@@ -84,7 +84,7 @@ def main():
             print(f"[ok] Aplicado: {nome}")
 
     print("\nPronto. Próximos passos:")
-    print("  venv/bin/python seed_demo.py   # (opcional) dados de demonstração")
+    print("  venv/bin/python seed_demo.py   # (opcional) APAGA os dados e recria a demonstração")
     print("  venv/bin/python run.py         # sobe a API local (porta do PORT, ex.: 8001)")
 
 

@@ -1,9 +1,23 @@
+import json
 import os
+
 from flask import Flask, jsonify
+from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
 from werkzeug.middleware.proxy_fix import ProxyFix
 from config import Config, validar_config
 from app.extensions import limiter
+
+
+def _recusar_constante(nome):
+    raise ValueError(f"Valor numérico inválido no JSON: {nome}")
+
+
+class JSONEstrito(DefaultJSONProvider):
+    def loads(self, s, **kwargs):
+        kwargs.setdefault("parse_constant", _recusar_constante)
+        return json.loads(s, **kwargs)
+
 
 def create_app():
     # Interrompe a inicialização se algum segredo obrigatório estiver ausente
@@ -13,6 +27,10 @@ def create_app():
 
     app = Flask(__name__)
     app.config.from_object(Config)
+    # JSON de entrada estrito: NaN/Infinity não existem em JSON, mas o parser
+    # do Python os aceita por padrão. Recusar aqui (corpo inválido -> 400)
+    # evita que cheguem a qualquer rota.
+    app.json = JSONEstrito(app)
 
     # Railway (e qualquer proxy reverso) entrega o IP real do cliente no
     # X-Forwarded-For. Sem isso, request.remote_addr seria sempre o IP do

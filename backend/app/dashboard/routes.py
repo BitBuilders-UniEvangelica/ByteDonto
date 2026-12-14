@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 from app.database import supabase
 from app.auth_utils import get_token, get_contexto, eh_dono_da_clinica, tem_permissao, tratar_erro
-from app.horarios import hoje as hoje_na_clinica, inicio_do_dia, fim_do_dia
+from app.horarios import hoje as hoje_na_clinica, inicio_do_dia, fim_do_dia, inicio_do_mes_utc
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
@@ -52,7 +52,6 @@ def metricas():
         # "Hoje" no fuso da clínica (o servidor roda em UTC) e na mesma convenção
         # de horário de parede da agenda (app/horarios.py).
         dia = hoje_na_clinica()
-        primeiro_dia_mes = dia.replace(day=1).isoformat()
 
         # Total de pacientes ativos
         pacientes = (
@@ -101,19 +100,27 @@ def metricas():
         # Receita e pendências do mês (só consultadas por quem pode ver o financeiro)
         receita_mes = pendente_mes = 0
         if tem_permissao(ctx, "ver_financeiro"):
-            fat_mes = (
+            # Receita: o que foi PAGO neste mês (data do pagamento), mesmo que a
+            # cobrança tenha sido lançada antes. Pendente: lançado neste mês.
+            inicio_mes = inicio_do_mes_utc(dia.strftime("%Y-%m"))
+            pagos = (
                 supabase.table("faturamento")
-                .select("valor, status_pagamento")
+                .select("valor")
                 .eq("clinica_id", clinica_id)
-                .gte("created_at", f"{primeiro_dia_mes}T00:00:00")
+                .eq("status_pagamento", "Pago")
+                .gte("pago_em", inicio_mes)
                 .execute()
             )
-            receita_mes = sum(
-                float(f.get("valor") or 0) for f in fat_mes.data if f.get("status_pagamento") == "Pago"
+            pendentes = (
+                supabase.table("faturamento")
+                .select("valor")
+                .eq("clinica_id", clinica_id)
+                .eq("status_pagamento", "Pendente")
+                .gte("created_at", inicio_mes)
+                .execute()
             )
-            pendente_mes = sum(
-                float(f.get("valor") or 0) for f in fat_mes.data if f.get("status_pagamento") == "Pendente"
-            )
+            receita_mes = sum(float(f.get("valor") or 0) for f in pagos.data or [])
+            pendente_mes = sum(float(f.get("valor") or 0) for f in pendentes.data or [])
 
         return jsonify(_filtrar_metricas(ctx, {
             "total_pacientes": total_pacientes,

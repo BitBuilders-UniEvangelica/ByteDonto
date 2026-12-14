@@ -208,6 +208,16 @@ def test_paciente_do_atendimento_nao_muda(client, agenda):
     (["Cancelado", "Aguardando"], False),
     (["Faltou", "Aguardando"], False),
     (["Aguardando", "Agendado"], False),
+    # Em Atendimento: chamado da fila, pode concluir, cancelar ou voltar à fila.
+    (["Aguardando", "Em Atendimento"], True),
+    (["Aguardando", "Em Atendimento", "Finalizado"], True),
+    (["Aguardando", "Em Atendimento", "Cancelado"], True),
+    (["Aguardando", "Em Atendimento", "Aguardando"], True),
+    (["Aguardando", "Em Atendimento", "Aguardando", "Em Atendimento"], True),
+    (["Em Atendimento"], False),                       # sem check-in, não é chamado
+    (["Aguardando", "Em Atendimento", "Faltou"], False),  # já está na cadeira
+    (["Aguardando", "Em Atendimento", "Agendado"], False),
+    (["Aguardando", "Em Atendimento", "Finalizado", "Em Atendimento"], False),
 ])
 def test_transicoes_de_status(client, agenda, caminho, ok):
     a = marcar(client, agenda, agenda["p1"], agenda["d1"], "09:00").get_json()
@@ -218,7 +228,7 @@ def test_transicoes_de_status(client, agenda, caminho, ok):
     assert r.status_code == (200 if ok else 409), r.get_json()
     if not ok:
         assert r.get_json()["codigo"] == "transicao_invalida"
-        assert consultar("SELECT status FROM atendimentos WHERE id = %s", [a["id"]])[0][0] == antes[-1]
+        assert consultar("SELECT status FROM atendimentos WHERE id = %s", [a["id"]])[0][0] == (antes[-1] if antes else "Agendado")
 
 
 def test_mesmo_status_repetido_e_idempotente(client, agenda):
@@ -394,3 +404,111 @@ def test_falha_no_banco_nao_deixa_agendamento_nem_auditoria(client, agenda):
     inicio = time.monotonic()
     assert marcar(client, agenda, agenda["p2"], agenda["d1"], "09:30").status_code == 201
     assert time.monotonic() - inicio < 2
+
+
+# ---- datas no passado / futuro -------------------------------------------------
+
+@pytest.fixture
+def relogio_dezembro(monkeypatch):
+    """Clínica em 13/12/2026 às 10:00 (sobrepõe o relógio fixo do conftest)."""
+    from datetime import datetime
+    from app import horarios
+    monkeypatch.setattr(horarios, "agora", lambda: datetime(2026, 12, 13, 10, 0))
+
+
+def test_nao_agenda_no_passado(client, agenda, relogio_dezembro):
+    h = auth(agenda["recep"]["token"])
+    base = {"paciente_id": agenda["p1"]["id"], "dentista_id": agenda["d1"]["id"]}
+    antes = foto_do_banco()
+    for passado in ("2026-01-01T09:00:00", "2026-12-13T09:59:00"):
+        r = client.post("/api/consultas/", headers=h, json={**base, "data_agendada": passado})
+        assert r.status_code == 400 and "já passou" in r.get_json()["error"]
+    assert foto_do_banco() == antes
+    r = client.post("/api/consultas/", headers=h, json={**base, "data_agendada": "2026-12-13T10:00:00"})
+    assert r.status_code == 201, r.get_json()
+
+
+def test_nao_remarca_para_o_passado(client, agenda, relogio_dezembro):
+    a = client.post("/api/consultas/", headers=auth(agenda["recep"]["token"]), json={
+        "paciente_id": agenda["p1"]["id"], "dentista_id": agenda["d1"]["id"],
+        "data_agendada": "2026-12-20T09:00:00"}).get_json()
+    r = alterar(client, agenda, a["id"], data_agendada="2026-12-01T09:00:00")
+    assert r.status_code == 400 and "já passou" in r.get_json()["error"]
+    assert alterar(client, agenda, a["id"], data_agendada="2026-12-21T09:00:00").status_code == 200
+
+
+def test_consulta_cujo_horario_passou_ainda_muda_de_status(client, agenda, relogio_dezembro):
+    """Check-in, falta e finalização não mexem no horário: não podem ser travados."""
+    executar("INSERT INTO atendimentos (clinica_id, paciente_id, dentista_id, data_agendada) VALUES (%s, %s, %s, %s)",
+             [agenda["dono"]["clinica_id"], agenda["p1"]["id"], agenda["d1"]["id"], "2026-12-13T08:00:00+00"])
+    (cid,), = consultar("SELECT id FROM atendimentos")
+    assert alterar(client, agenda, str(cid), quem="dono", status="Faltou").status_code == 200
+
+
+def test_registro_retroativo_finalizado_e_aceito_mas_nao_no_futuro(client, agenda, relogio_dezembro):
+    h = auth(agenda["dono"]["token"])
+    base = {"paciente_id": agenda["p1"]["id"], "dentista_id": agenda["d1"]["id"], "status": "Finalizado"}
+    assert client.post("/api/consultas/", headers=h, json={**base, "data_agendada": "2026-03-01T09:00:00"}).status_code == 201
+    r = client.post("/api/consultas/", headers=h, json={**base, "data_agendada": "2026-12-14T09:00:00"})
+    assert r.status_code == 400 and "futuro" in r.get_json()["error"]
+
+
+# ---- falta automática (12 h sem check-in) ----------------------------------------
+
+def _inserir(agenda, quando, status="Agendado", paciente="p1"):
+    executar(
+        "INSERT INTO atendimentos (clinica_id, paciente_id, dentista_id, data_agendada, status) "
+        "VALUES (%s, %s, %s, %s, %s)",
+        [agenda["dono"]["clinica_id"], agenda[paciente]["id"], agenda["d1"]["id"], quando, status],
+    )
+    return consultar("SELECT id FROM atendimentos WHERE data_agendada = %s", [quando])[0][0]
+
+
+def _status(cid):
+    return consultar("SELECT status FROM atendimentos WHERE id = %s", [cid])[0][0]
+
+
+def test_agendado_sem_checkin_vira_falta_depois_de_12_horas(client, agenda, relogio_dezembro):
+    # Relógio: 13/12/2026 10:00. Limite da falta: 12/12 22:00.
+    vencido = _inserir(agenda, "2026-12-12T21:30:00+00")             # 12h30 atrás
+    no_limite = _inserir(agenda, "2026-12-12T22:00:00+00", paciente="p2")  # exatamente 12 h: ainda não
+    atrasado = _inserir(agenda, "2026-12-13T09:00:00+00", paciente="p3")   # 1 h atrás: só "atrasado" na tela
+    em_espera = _inserir(agenda, "2026-12-12T08:00:00+00", status="Aguardando", paciente="p2")
+
+    r = client.get("/api/consultas/", headers=auth(agenda["recep"]["token"]))
+    assert r.status_code == 200
+    assert _status(vencido) == "Faltou"
+    assert _status(no_limite) == "Agendado"
+    assert _status(atrasado) == "Agendado"
+    assert _status(em_espera) == "Aguardando", "só agendamento sem check-in vira falta"
+    devolvido = {c["id"]: c["status"] for c in r.get_json()}
+    assert devolvido[str(vencido)] == "Faltou", "a própria listagem já mostra a falta"
+
+
+def test_falta_automatica_nao_toca_outra_clinica(client, cenario, agenda, relogio_dezembro):
+    vencido = _inserir(agenda, "2026-12-01T09:00:00+00")
+    outro_dono = cenario.dono()
+    assert client.get("/api/consultas/", headers=auth(outro_dono["token"])).status_code == 200
+    assert _status(vencido) == "Agendado"
+
+
+def test_falta_automatica_aparece_mesmo_com_agenda_em_cache(client, agenda, relogio_dezembro, monkeypatch):
+    """A recepção recebe a agenda do cache: a falta gravada precisa invalidá-lo."""
+    from datetime import datetime
+    from app import horarios
+    h = auth(agenda["recep"]["token"])
+    cid = _inserir(agenda, "2026-12-13T09:00:00+00")
+    url = "/api/consultas/?data_inicio=2026-12-13&data_fim=2026-12-13"
+    assert client.get(url, headers=h).get_json()[0]["status"] == "Agendado"
+    monkeypatch.setattr(horarios, "agora", lambda: datetime(2026, 12, 13, 21, 30))
+    assert client.get(url, headers=h).get_json()[0]["status"] == "Faltou"
+    assert _status(cid) == "Faltou"
+
+
+def test_recepcao_chama_e_conclui_atendimento(client, agenda):
+    a = marcar(client, agenda, agenda["p1"], agenda["d1"], "09:00").get_json()
+    for s in ("Aguardando", "Em Atendimento", "Aguardando", "Em Atendimento", "Finalizado"):
+        r = alterar(client, agenda, a["id"], status=s)
+        assert r.status_code == 200, (s, r.get_json())
+    r = alterar(client, agenda, a["id"], status="Aguardando")
+    assert r.status_code == 409 and r.get_json()["codigo"] == "transicao_invalida"

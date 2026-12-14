@@ -166,8 +166,7 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
     const [tipo, setTipo] = useState("termo_lgpd"); // 'termo_lgpd' | 'termo_consentimento'
     const [aceitou, setAceitou] = useState(false);
     const [salvando, setSalvando] = useState(false);
-    const [erro, setErro] = useState("");
-    const { toast } = useFeedback();
+    const { toast, erroCampo } = useFeedback();
     const [sucesso, setSucesso] = useState(false);
     const [foto, setFoto] = useState(null); // { dataUrl, tiradaEm } — só via câmera ao vivo
     const [cameraAberta, setCameraAberta] = useState(false);
@@ -219,10 +218,9 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
     }
 
     async function salvarNoProntuario() {
-        setErro("");
-        if (!aceitou) { setErro("Marque a confirmação de leitura."); return; }
-        if (!temAssinatura()) { setErro("Colete a assinatura no quadro abaixo."); return; }
-        if (!foto) { setErro("Registre a foto do(a) paciente."); return; }
+        if (!aceitou) { erroCampo("termo-aceite", "Marque a confirmação de leitura.", "Termo incompleto"); return; }
+        if (!temAssinatura()) { erroCampo("termo-assinatura", "Colete a assinatura no quadro.", "Termo incompleto"); return; }
+        if (!foto) { erroCampo("termo-foto", "Registre a foto do(a) paciente.", "Termo incompleto"); return; }
         setSalvando(true);
         try {
             const assinaturaDataUrl = canvasRef.current.toDataURL("image/png");
@@ -239,7 +237,6 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
             setFoto(null);
             onArquivado && onArquivado();
         } catch (e) {
-            setErro(e.message || "Não foi possível salvar o termo.");
             toast({ tipo: "erro", titulo: "Não foi possível salvar o termo", mensagem: e.message || "Tente novamente em instantes." });
         } finally {
             setSalvando(false);
@@ -247,8 +244,8 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
     }
 
     function imprimir() {
-        if (!temAssinatura()) { setErro("Colete a assinatura no quadro antes de imprimir."); return; }
-        if (!foto) { setErro("Registre a foto do(a) paciente antes de imprimir."); return; }
+        if (!temAssinatura()) { erroCampo("termo-assinatura", "Colete a assinatura no quadro antes de imprimir.", "Termo incompleto"); return; }
+        if (!foto) { erroCampo("termo-foto", "Registre a foto do(a) paciente antes de imprimir.", "Termo incompleto"); return; }
         const assinaturaDataUrl = canvasRef.current.toDataURL("image/png");
         const html = htmlDoTermo({ paciente, tipo, assinaturaDataUrl, foto });
         const w = window.open("", "_blank", "width=800,height=600");
@@ -293,7 +290,7 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
             </pre>
 
             <label style={{ display: "flex", gap: "10px", alignItems: "flex-start", cursor: "pointer", fontSize: "13px" }}>
-                <input type="checkbox" checked={aceitou} onChange={e => setAceitou(e.target.checked)} style={{ marginTop: "2px" }} />
+                <input id="termo-aceite" type="checkbox" checked={aceitou} onChange={e => setAceitou(e.target.checked)} style={{ marginTop: "2px" }} />
                 <span style={{ fontSize: "13px", fontWeight: 400, lineHeight: 1.5 }}>Li e concordo com os termos acima. Confirmo que sou o(a) paciente ou responsável legal.</span>
             </label>
 
@@ -301,6 +298,7 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
             <div style={{ flex: "1 1 320px", maxWidth: "600px", minWidth: 0 }}>
                 <p style={{ margin: "0 0 6px 0", fontWeight: 700, fontSize: "12px", color: "var(--TextColor75)", textTransform: "uppercase" }}>Assinatura</p>
                 <canvas
+                    id="termo-assinatura"
                     ref={canvasRef}
                     width={600}
                     height={160}
@@ -326,6 +324,7 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
             <div style={{ flex: "0 0 auto", width: "200px", maxWidth: "100%" }}>
                 <p style={{ margin: "0 0 6px 0", fontWeight: 700, fontSize: "12px", color: "var(--TextColor75)", textTransform: "uppercase" }}>Foto do(a) paciente</p>
                 <button
+                    id="termo-foto"
                     type="button"
                     onClick={() => setCameraAberta(true)}
                     aria-label={foto ? "Tirar outra foto" : "Abrir câmera para registrar foto"}
@@ -363,12 +362,11 @@ export default function TermoConsentimento({ paciente, token, onArquivado }) {
 
             {cameraAberta && (
                 <CapturaFoto
-                    onConfirmar={f => { setFoto(f); setCameraAberta(false); setErro(""); }}
+                    onConfirmar={f => { setFoto(f); setCameraAberta(false); }}
                     onFechar={() => setCameraAberta(false)}
                 />
             )}
 
-            {erro && <p style={{ background: "var(--DangerBack)", color: "var(--DangerText)", padding: "8px 12px", borderRadius: "8px", fontSize: "13px", margin: 0 }}>{erro}</p>}
             {sucesso && (
                 <p style={{ background: "var(--SuccessBack)", color: "var(--SuccessText)", padding: "8px 12px", borderRadius: "8px", fontSize: "13px", margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
                     <Check size={14} strokeWidth={2.5} /> Termo arquivado no prontuário (aba Arquivos &amp; Imagens).

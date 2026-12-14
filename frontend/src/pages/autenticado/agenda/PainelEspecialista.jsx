@@ -41,6 +41,7 @@ const HORAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07 .. 20
 const STATUS_BADGE = {
     Agendado: { bg: "var(--PrimaryColorsBack)", color: "var(--PrimaryColorsTheme)" },
     Aguardando: { bg: "var(--WarningBack)", color: "var(--WarningText)" },
+    "Em Atendimento": { bg: "var(--PrimaryColorsTheme)", color: "#FFFFFF" },
     Finalizado: { bg: "var(--SuccessBack)", color: "var(--SuccessText)" },
     Cancelado: { bg: "var(--DangerBack)", color: "var(--DangerText)" },
     Faltou: { bg: "var(--BackColor)", color: "var(--TextColor75)" },
@@ -174,7 +175,7 @@ function SpecialistDashboard() {
     const [consultas, setConsultas] = useState([]);
     const [loadingConsultas, setLoadingConsultas] = useState(false);
     const [erroCarregar, setErroCarregar] = useState(false);
-    const { toast } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
     const [metricas, setMetricas] = useState(null);
     const [semanaBase, setSemanaBase] = useState(() => {
         const d = new Date();
@@ -190,7 +191,6 @@ function SpecialistDashboard() {
     const [procedimentos, setProcedimentos] = useState("");
     const [evolucao, setEvolucao] = useState("");
     const [salvandoEncerrar, setSalvandoEncerrar] = useState(false);
-    const [erroEncerrar, setErroEncerrar] = useState("");
 
     /* fetch consultas quando data muda */
     const carregarConsultas = () => {
@@ -217,14 +217,17 @@ function SpecialistDashboard() {
         setActivePatient(consulta.pacientes?.nome || consulta.paciente?.nome || "Paciente");
         setProcedimentos(consulta.procedimentos_descritos || "");
         setEvolucao(consulta.evolucao_clinica || "");
-        setErroEncerrar("");
         setShowEncerrar(true);
     }
 
     /* salvar encerramento */
     async function salvarEncerramento() {
         if (!consultaAtiva) return;
-        setErroEncerrar("");
+        const faltando = [!procedimentos.trim() && "enc-procedimentos", !evolucao.trim() && "enc-evolucao"].filter(Boolean);
+        if (faltando.length) {
+            erroCampo(faltando, "Preencha os procedimentos realizados e a evolução clínica para encerrar o atendimento.", "Campos obrigatórios");
+            return;
+        }
         setSalvandoEncerrar(true);
         try {
             await apiAtualizarConsulta(token, consultaAtiva.id, {
@@ -238,7 +241,7 @@ function SpecialistDashboard() {
             toast({ tipo: "sucesso", titulo: "Atendimento encerrado", mensagem: `A evolução de ${activePatient} foi salva no prontuário.` });
         } catch (err) {
             console.error("Erro ao encerrar consulta", err);
-            setErroEncerrar(err.message || "Não foi possível salvar o atendimento.");
+            erroDoServidor(err.message || "Não foi possível salvar o atendimento.", { "enc-evolucao": /evolu/i, "enc-procedimentos": /procedimento/i }, "Não foi possível encerrar o atendimento");
         } finally {
             setSalvandoEncerrar(false);
         }
@@ -278,7 +281,7 @@ function SpecialistDashboard() {
 
                 {/* ---- MODAL ENCERRAR ATENDIMENTO ---- */}
                 {showEncerrar && (
-                    <div className="modal-overlay" style={{ zIndex: 1000 }}>
+                    <div className="modal-overlay">
                         <div className="modal-caixa" style={{ background: "var(--ThemeColor)", padding: "2.5rem", borderRadius: "var(--radius-lg)", width: "100%", maxWidth: "600px", boxShadow: "var(--shadow-md)", animation: "fadeIn 0.2s", border: "1px solid var(--LineColor)" }}>
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "2rem" }}>
                                 <div>
@@ -295,8 +298,9 @@ function SpecialistDashboard() {
 
                             <div className="forms-section" style={{ padding: 0 }}>
                                 <div className="field" style={{ marginBottom: "1rem" }}>
-                                    <label>Procedimentos Realizados Hoje *</label>
+                                    <label htmlFor="enc-procedimentos">Procedimentos Realizados Hoje *</label>
                                     <input
+                                        id="enc-procedimentos" required
                                         type="text"
                                         placeholder="Ex: Avaliação de Rotina, Limpeza (Profilaxia)..."
                                         style={{ width: "100%" }}
@@ -305,8 +309,9 @@ function SpecialistDashboard() {
                                     />
                                 </div>
                                 <div className="field" style={{ marginBottom: 0 }}>
-                                    <label>Evolução Clínica (Anotações do Prontuário Central) *</label>
+                                    <label htmlFor="enc-evolucao">Evolução Clínica (Anotações do Prontuário Central) *</label>
                                     <textarea
+                                        id="enc-evolucao" required
                                         rows="3"
                                         placeholder="Descreva tecnicamente o que foi feito, materiais usados e observações médicas..."
                                         style={{ width: "100%" }}
@@ -315,10 +320,6 @@ function SpecialistDashboard() {
                                     ></textarea>
                                 </div>
                             </div>
-
-                            {erroEncerrar && (
-                                <p style={{ color: "var(--DangerText)", background: "var(--DangerBack)", padding: "10px 14px", borderRadius: "var(--radius-sm)", fontSize: "14px", margin: "1.5rem 0 0 0" }}>{erroEncerrar}</p>
-                            )}
 
                             <div style={{ display: "flex", justifyContent: "flex-end", gap: "1rem", borderTop: "1px solid var(--LineColor)", paddingTop: "1.5rem", marginTop: "2rem" }}>
                                 <button onClick={() => setShowEncerrar(false)} className="submit" style={{ padding: "14px 24px", background: "var(--BackColor)", color: "var(--TextColor)", boxShadow: "none" }}>Continuar Atendendo</button>
@@ -463,7 +464,7 @@ function SpecialistDashboard() {
                                                     <span style={{ background: badge.bg, color: badge.color, padding: "4px 10px", borderRadius: "999px", fontSize: "12px", fontWeight: 700 }}>
                                                         {consulta.status || "Agendado"}
                                                     </span>
-                                                    {["Agendado", "Aguardando"].includes(consulta.status || "Agendado") && (
+                                                    {["Agendado", "Aguardando", "Em Atendimento"].includes(consulta.status || "Agendado") && (
                                                         <button
                                                             onClick={() => abrirEncerrar(consulta)}
                                                             className="submit"

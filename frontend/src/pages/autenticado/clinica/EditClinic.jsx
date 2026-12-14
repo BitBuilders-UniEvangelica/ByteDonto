@@ -9,7 +9,7 @@ import SideBar from "../../../components/bar/SideBar";
 import { useOwnerSidebar } from "../../../hooks/useSidebar";
 import { ArrowLeft } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
-import { Banner, BlocoCarregando, ErroCampo } from "../../../components/feedback/Feedback";
+import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
 import '../../../styles/clinic.css';
 import '../../../styles/Forms.css';
 
@@ -22,8 +22,7 @@ function EditClinic() {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [erroCarregar, setErroCarregar] = useState(false);
-    const [erroCnpj, setErroCnpj] = useState("");
-    const { toast } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
     
     const [name_clinic, setNameClinic] = useState("");
     const [CNPJ, setCNPJ] = useState("");
@@ -79,10 +78,8 @@ function EditClinic() {
     async function handleSubmit(e) {
         e.preventDefault();
 
-        setErroCnpj("");
         if (CNPJ && !validarCNPJ(CNPJ)) {
-            setErroCnpj("CNPJ inválido. Confira os 14 dígitos.");
-            toast({ tipo: "erro", titulo: "Não foi possível salvar", mensagem: "Corrija os campos destacados e tente novamente." });
+            erroCampo("CNPJ", "CNPJ inválido. Confira os 14 dígitos.");
             return;
         }
 
@@ -112,7 +109,7 @@ function EditClinic() {
             toast({ tipo: "sucesso", titulo: "Alterações salvas", mensagem: "Os dados da clínica foram atualizados." });
         } catch (e) {
             console.error(e);
-            toast({ tipo: "erro", titulo: "Não foi possível salvar", mensagem: e.message || "Tente novamente em instantes." });
+            erroDoServidor(e.message, { name_clinic: /nome/i, CNPJ: /cnpj/i, whatsapp: /whats/i, telefone: /telefone/i }, "Não foi possível salvar");
         } finally {
             setSaving(false);
         }
@@ -152,8 +149,9 @@ function EditClinic() {
                                 <p className="sec-title">Dados Básicos</p>
                                 
                                 <div className="field">
-                                    <label>Nome da Clínica *</label>
+                                    <label htmlFor="name_clinic">Nome da Clínica *</label>
                                     <input
+                                        id="name_clinic" required
                                         type="text"
                                         value={name_clinic}
                                         onChange={(e) => setNameClinic(e.target.value)}
@@ -162,15 +160,13 @@ function EditClinic() {
                                 
                                 <div className="flex-inpus">
                                     <div className="field">
-                                        <label>CNPJ *</label>
+                                        <label htmlFor="CNPJ">CNPJ *</label>
                                         <input
+                                            id="CNPJ" required
                                             type="text"
                                             value={CNPJ}
-                                            className={erroCnpj ? "campo-invalido" : undefined}
-                                            aria-invalid={!!erroCnpj}
-                                            onChange={(e) => { setCNPJ(maskCNPJ(e.target.value)); setErroCnpj(""); }}
+                                            onChange={(e) => setCNPJ(maskCNPJ(e.target.value))}
                                         />
-                                        <ErroCampo>{erroCnpj}</ErroCampo>
                                     </div>
                                     
                                     <div className="field">
@@ -198,8 +194,9 @@ function EditClinic() {
                                 
                                 <div className="flex-inpus">
                                     <div className="field">
-                                        <label>Whatsapp *</label>
+                                        <label htmlFor="whatsapp">Whatsapp *</label>
                                         <input
+                                            id="whatsapp" required
                                             type="text"
                                             value={whatsapp}
                                             onChange={(e) => setWhatsapp(maskPhone(e.target.value))}

@@ -1,10 +1,11 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
 from app.database import supabase
 from app.validators import campo_obrigatorio, validar_valor, validar_enum
 from app.paginacao import buscar_pagina, envelope, ler_paginacao, quer_paginacao
 from app import cache
+from app import horarios
 from app.auth_utils import (
     get_token, get_contexto, exigir_permissao, exigir_clinica,
     pertence_a_clinica, tratar_erro,
@@ -109,6 +110,8 @@ def criar_lancamento():
             "descricao": (data.get("descricao") or "").strip() or None,
             "forma_pagamento": forma_pagamento,
             "status_pagamento": status_pagamento,
+            # Receita do mês conta pela data do pagamento, não da criação.
+            "pago_em": _agora_utc() if status_pagamento == "Pago" else None,
         }
 
         # Remove keys com valor None para usar defaults do banco
@@ -151,7 +154,7 @@ def atualizar_lancamento(id):
         # Verifica que o lançamento pertence à clínica antes de atualizar
         check = (
             supabase.table("faturamento")
-            .select("id")
+            .select("id, status_pagamento")
             .eq("id", id)
             .eq("clinica_id", clinica_id)
             .maybe_single()
@@ -160,6 +163,12 @@ def atualizar_lancamento(id):
 
         if not (check and check.data):
             return jsonify({"error": "Lançamento não encontrado"}), 404
+
+        novo_status = payload.get("status_pagamento")
+        if novo_status == "Pago" and check.data.get("status_pagamento") != "Pago":
+            payload["pago_em"] = _agora_utc()
+        elif novo_status is not None and novo_status != "Pago":
+            payload["pago_em"] = None
 
         result = (
             supabase.table("faturamento")
@@ -189,7 +198,7 @@ def repasses_dentista():
         ctx = get_contexto(token)
         exigir_permissao(ctx, "ver_financeiro")
         clinica_id = exigir_clinica(ctx)
-        mes = request.args.get("mes") or datetime.utcnow().strftime("%Y-%m")
+        mes = request.args.get("mes") or horarios.mes_atual()
         try:
             datetime.strptime(mes, "%Y-%m")
         except ValueError:
@@ -201,8 +210,8 @@ def repasses_dentista():
             .select("valor, dentista_responsavel")
             .eq("clinica_id", clinica_id)
             .eq("status_pagamento", "Pago")
-            .gte("created_at", f"{mes}-01T00:00:00")
-            .lt("created_at", _proximo_mes(mes))
+            .gte("pago_em", horarios.inicio_do_mes_utc(mes))
+            .lt("pago_em", horarios.inicio_do_mes_utc(horarios.proximo_mes(mes)))
             .execute()
         )
 
@@ -257,7 +266,8 @@ def resumo_financeiro():
 
     Antes a tela baixava TODOS os lançamentos (com joins) para somar no navegador;
     agora a lista é paginada e os totais vêm daqui (só 4 colunas, sem joins):
-      pago_mes / pendente_mes  — mês corrente (UTC, igual à tela)
+      pago_mes / pendente_mes  — mês corrente no fuso da clínica (pago pela
+                                 data do pagamento; pendente pela da criação)
       total_lancamentos        — quantidade de lançamentos da clínica
       receita_mensal           — pago nos últimos 6 meses [{mes, pago}]
       por_forma                — pago por forma de pagamento [{forma, valor}]
@@ -276,7 +286,7 @@ def resumo_financeiro():
         def gerar():
             linhas = (
                 supabase.table("faturamento")
-                .select("valor, status_pagamento, forma_pagamento, created_at")
+                .select("valor, status_pagamento, forma_pagamento, created_at, pago_em")
                 .eq("clinica_id", clinica_id)
                 .execute()
                 .data
@@ -289,8 +299,12 @@ def resumo_financeiro():
         return tratar_erro(e)
 
 
+def _agora_utc():
+    return datetime.now(timezone.utc).isoformat()
+
+
 def _ultimos_meses(n, hoje=None):
-    hoje = hoje or datetime.utcnow()
+    hoje = hoje or horarios.hoje()
     ano, mes = hoje.year, hoje.month
     meses = []
     for _ in range(n):
@@ -310,7 +324,11 @@ def _resumir(linhas, hoje=None):
     for l in linhas:
         valor = float(l.get("valor") or 0)
         status = l.get("status_pagamento")
-        mes = str(l.get("created_at") or "")[:7]
+        # Pago entra no mês em que foi pago; o resto, no mês em que foi lançado.
+        if status == "Pago":
+            mes = horarios.mes_na_clinica(l.get("pago_em") or l.get("created_at"))
+        else:
+            mes = horarios.mes_na_clinica(l.get("created_at"))
         if mes == mes_atual:
             if status == "Pago":
                 pago_mes += valor
@@ -330,15 +348,3 @@ def _resumir(linhas, hoje=None):
             for f, v in sorted(por_forma.items(), key=lambda kv: kv[1], reverse=True)
         ],
     }
-
-
-def _proximo_mes(mes):
-    """'2026-05' -> '2026-06-01T00:00:00'. Útil pro filtro lt no Supabase."""
-    ano, m = mes.split("-")
-    ano, m = int(ano), int(m)
-    if m == 12:
-        ano += 1
-        m = 1
-    else:
-        m += 1
-    return f"{ano:04d}-{m:02d}-01T00:00:00"

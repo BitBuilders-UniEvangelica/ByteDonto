@@ -5,20 +5,22 @@ import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { apiLogin, apiMe } from "../../services/api";
 import { supabase } from "../../services/supabaseClient";
+import { CHAVE_SESSAO_EXPIRADA } from "../../services/sessao";
 import { rotaInicial } from "../../utils/rotas";
+import { useFeedback } from "../../hooks/useFeedback";
 import '../../styles/Auth.css';
 
 /* MAIN COMPONENT */
 function LoginPage() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
-    const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [googleLoading, setGoogleLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
 
     const { login } = useAuth();
     const navigate = useNavigate();
+    const { toast, erroCampo } = useFeedback();
 
     /* Cada papel entra no próprio prefixo (/owner, /specialist, /reception),
        na primeira tela que tem permissão. Sem perfil ainda → área do Dono. */
@@ -27,8 +29,17 @@ function LoginPage() {
         navigate(perfil?.papel ? rotaInicial(perfil) : "/owner/clinic");
     };
 
+    /* Veio de uma sessão que expirou (401 em alguma chamada). */
+    useEffect(() => {
+        if (sessionStorage.getItem(CHAVE_SESSAO_EXPIRADA)) {
+            sessionStorage.removeItem(CHAVE_SESSAO_EXPIRADA);
+            toast({ tipo: "erro", titulo: "Sessão expirada", mensagem: "Faça login novamente para continuar." });
+        }
+    }, [toast]);
+
     /* Detecta retorno do OAuth do Google */
     useEffect(() => {
+        if (!supabase) return;
         supabase.auth.getSession().then(({ data: { session } }) => {
             if (session) {
                 apiMe(session.access_token)
@@ -44,7 +55,6 @@ function LoginPage() {
     /* Login com email/senha via Flask */
     async function handleSubmit(e) {
         e.preventDefault();
-        setError("");
         setLoading(true);
 
         try {
@@ -53,16 +63,19 @@ function LoginPage() {
             login(access_token, perfil);
             routBasedOnRole(perfil);
         } catch (err) {
-            setError(err.message || "Email ou senha incorretos.");
+            erroCampo(["email", "password"], err.message || "E-mail ou senha incorretos.", "Não foi possível entrar");
         } finally {
             setLoading(false);
         }
     }
 
     async function handleGoogleLogin() {
+        if (!supabase) {
+            toast({ tipo: "erro", titulo: "Login com Google indisponível", mensagem: "O Supabase não está configurado neste ambiente. Entre com e-mail e senha." });
+            return;
+        }
         try {
             setGoogleLoading(true);
-            setError("");
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: "google",
                 options: { 
@@ -73,11 +86,11 @@ function LoginPage() {
                 },
             });
             if (error) {
-                setError(error.message || "Erro ao conectar com o Google");
+                toast({ tipo: "erro", titulo: "Não foi possível entrar com o Google", mensagem: error.message || "Tente novamente em instantes." });
                 setGoogleLoading(false);
             }
         } catch (err) {
-            setError(err.message || "Erro inesperado ao conectar com o Google");
+            toast({ tipo: "erro", titulo: "Não foi possível entrar com o Google", mensagem: err.message || "Erro inesperado ao conectar com o Google." });
             setGoogleLoading(false);
         }
     }
@@ -152,7 +165,6 @@ function LoginPage() {
                         </div>
                     </div>
 
-                    {error && <p className="auth-error">{error}</p>}
 
                     <button
                         type="submit"

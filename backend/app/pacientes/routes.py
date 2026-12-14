@@ -334,6 +334,13 @@ def atualizar_paciente(paciente_id):
         if not (atual and atual.data):
             return jsonify({"error": "Paciente não encontrado"}), 404
 
+        # A anamnese é um documento só, editado por mais de uma pessoa (recepção no
+        # cadastro, dentista no prontuário). O PUT mescla as chaves enviadas com as
+        # gravadas: quem edita parte da ficha não apaga o que o outro registrou.
+        if "anamnese" in payload:
+            anterior = atual.data.get("anamnese")
+            payload["anamnese"] = {**(anterior if isinstance(anterior, dict) else {}), **payload["anamnese"]}
+
         payload["updated_by"] = user_id
         payload["updated_at"] = datetime.now(timezone.utc).isoformat()
 

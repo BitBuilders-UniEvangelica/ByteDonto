@@ -14,7 +14,7 @@ app/
 migrations/*.sql       ← migrations versionadas (as mesmas no Supabase e no local)
 database_local.sql     ← schema base do banco local (+ auth local)
 init_db.py             ← cria o banco local e aplica schema base + migrations
-seed_demo.py           ← dados de demonstração (só modo local)
+seed_demo.py           ← zera o banco local e recria a demonstração (só modo local)
 ```
 
 | | `DATA_BACKEND=local` | `DATA_BACKEND=supabase` |
@@ -47,7 +47,7 @@ cd backend
 python3 -m venv venv && venv/bin/pip install -r requirements.txt
 cp .env.example .env    # APP_ENV=development, DATA_BACKEND=local, DATABASE_URL, SECRET_KEY, JWT_SECRET
 venv/bin/python init_db.py            # cria o banco e aplica database_local.sql + migrations/*.sql
-venv/bin/python seed_demo.py          # opcional (variáveis SEED_* do .env)
+venv/bin/python seed_demo.py          # opcional: APAGA o banco local e recria a demo (variáveis SEED_* do .env)
 venv/bin/python run.py                # http://localhost:8001 (PORT=8001)
 ```
 

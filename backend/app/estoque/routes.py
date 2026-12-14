@@ -25,7 +25,7 @@ recusam referências a registros de outra clínica.
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify
 from app.database import supabase
-from app.validators import validar_enum
+from app.validators import numero_finito, validar_cnpj, validar_email, validar_enum, validar_telefone
 from app.paginacao import buscar_pagina, envelope, ler_paginacao, quer_paginacao
 from app.auth_utils import (
     get_token, get_contexto, exigir_permissao, exigir_clinica, tratar_erro, pertence_a_clinica,
@@ -57,10 +57,7 @@ def _obrigatorio(valor, rotulo):
 
 
 def _quantidade(valor, rotulo, minimo=0, permitir_zero=True):
-    try:
-        n = round(float(valor), 2)
-    except (TypeError, ValueError):
-        raise ValueError(f"{rotulo} deve ser um número.")
+    n = round(numero_finito(valor, f"{rotulo} deve ser um número."), 2)
     if n < minimo or (not permitir_zero and n <= 0):
         raise ValueError(f"{rotulo} deve ser maior que zero." if not permitir_zero else f"{rotulo} não pode ser negativo.")
     if n > 1_000_000:
@@ -233,6 +230,18 @@ SELECT_MOVIMENTACAO = (
 # Fornecedores
 # ------------------------------------------------------------
 
+def _validar_contatos_fornecedor(payload):
+    """CNPJ, telefone e e-mail são opcionais; quando vierem, precisam ser válidos.
+    CNPJ e telefone são gravados só com os dígitos (a tela formata na exibição)."""
+    if payload.get("cnpj"):
+        payload["cnpj"] = validar_cnpj(payload["cnpj"])
+    if payload.get("telefone"):
+        payload["telefone"] = validar_telefone(payload["telefone"])
+    if payload.get("email"):
+        payload["email"] = validar_email(payload["email"]).lower()
+    return payload
+
+
 @estoque_bp.route("/fornecedores", methods=["GET"])
 def listar_fornecedores():
     try:
@@ -261,6 +270,10 @@ def criar_fornecedor():
             return jsonify({"error": "Já existe um fornecedor com esse nome."}), 409
         novo = {k: _texto(data.get(k)) for k in CAMPOS_FORNECEDOR}
         novo = {k: v for k, v in novo.items() if v is not None}
+        try:
+            _validar_contatos_fornecedor(novo)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
         novo["clinica_id"] = clinica_id
         return jsonify(supabase.table("fornecedores_estoque").insert(novo).execute().data[0]), 201
     except Exception as e:
@@ -278,6 +291,17 @@ def atualizar_fornecedor(fornecedor_id):
         payload = {k: _texto(data[k]) for k in CAMPOS_FORNECEDOR if k in data}
         if "nome" in payload and not payload["nome"]:
             return jsonify({"error": "Informe o nome do fornecedor."}), 400
+        if payload.get("nome"):
+            repetido = (
+                supabase.table("fornecedores_estoque").select("id")
+                .eq("clinica_id", clinica_id).eq("nome", payload["nome"]).neq("id", fornecedor_id).execute()
+            ).data
+            if repetido:
+                return jsonify({"error": "Já existe um fornecedor com esse nome."}), 409
+        try:
+            _validar_contatos_fornecedor(payload)
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
         if "ativo" in data:
             if not isinstance(data["ativo"], bool):
                 return jsonify({"error": "O campo 'ativo' deve ser true ou false."}), 400

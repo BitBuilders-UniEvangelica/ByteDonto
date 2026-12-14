@@ -33,6 +33,20 @@ def banco_limpo(request, banco):
     yield
 
 
+@pytest.fixture(scope="session", autouse=True)
+def relogio_da_agenda():
+    """Os testes de integração usam datas fixas de 2026 para os agendamentos.
+    A regra "não agendar no passado" compara com o relógio da clínica; aqui o
+    "agora" da agenda fica parado no início de 2026 para essas datas continuarem
+    válidas. Vale para a sessão inteira (inclusive fixtures de módulo); testes
+    da própria regra sobrescrevem este valor com o monkeypatch do teste."""
+    from datetime import datetime
+    from app import horarios
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(horarios, "agora", lambda: datetime(2026, 1, 1, 0, 0))
+        yield
+
+
 @pytest.fixture
 def cenario(client):
     return Cenario(client)

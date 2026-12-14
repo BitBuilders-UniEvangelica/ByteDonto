@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS atendimentos (
     tipo_atendimento TEXT,
     status TEXT DEFAULT 'Agendado'
         CONSTRAINT atendimentos_status_check
-        CHECK (status IN ('Agendado', 'Aguardando', 'Cancelado', 'Finalizado', 'Faltou')),
+        CHECK (status IN ('Agendado', 'Aguardando', 'Em Atendimento', 'Cancelado', 'Finalizado', 'Faltou')),
     updated_by UUID REFERENCES usuarios(id),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()

@@ -92,7 +92,7 @@ export default function CapturaFoto({ onConfirmar, onFechar }) {
     return (
         <div
             onClick={e => { if (e.target === e.currentTarget) onFechar(); }}
-            style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000, padding: "1rem" }}
+            style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.6)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: "var(--z-modal)", padding: "1rem" }}
         >
             <div role="dialog" aria-modal="true" aria-label="Registrar foto do paciente" style={{ background: "var(--ThemeColor)", borderRadius: "var(--radius-lg)", width: "640px", maxWidth: "100%", maxHeight: "100%", overflowY: "auto", boxShadow: "var(--shadow-md)", border: "1px solid var(--LineColor)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "1rem 1.25rem", borderBottom: "1px solid var(--LineColor)" }}>

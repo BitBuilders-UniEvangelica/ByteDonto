@@ -29,6 +29,7 @@ import Financial from "../pages/autenticado/financeiro/Financial";
 import Estoque from "../pages/autenticado/estoque/Estoque";
 import ItemEstoque from "../pages/autenticado/estoque/ItemEstoque";
 import HistoricoEstoque from "../pages/autenticado/estoque/HistoricoEstoque";
+import Fornecedores from "../pages/autenticado/estoque/Fornecedores";
 
 import { PAPEIS, PREFIXOS, prefixoDoPapel, rotaInicial, temPermissao } from "../utils/rotas";
 
@@ -46,6 +47,7 @@ const TELAS = [
   { path: "estoque",           perm: "estoque",          pagina: Estoque },
   { path: "estoque/item/:id",  perm: "estoque",          pagina: ItemEstoque },
   { path: "estoque/historico", perm: "estoque",          pagina: HistoricoEstoque },
+  { path: "estoque/fornecedores", perm: "estoque",       pagina: Fornecedores },
 ];
 
 /* TELAS SÓ DO PROPRIETÁRIO (/owner/*) */

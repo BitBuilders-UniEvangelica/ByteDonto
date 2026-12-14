@@ -37,6 +37,31 @@ def hoje():
     return datetime.now(fuso()).date()
 
 
+def agora():
+    """Horário de parede atual da clínica (sem fuso), cortado no minuto: a agenda
+    trabalha com HH:MM, então "agora" vale o minuto inteiro."""
+    return datetime.now(fuso()).replace(tzinfo=None, second=0, microsecond=0)
+
+
+# Status que descrevem um atendimento ainda por acontecer / que já aconteceu.
+STATUS_FUTUROS = {"Agendado"}
+STATUS_REALIZADOS = {"Finalizado", "Faltou"}
+
+
+def validar_momento(horario_de_parede, status):
+    """Coerência entre a data do atendimento e o status:
+      * Agendado          -> não pode estar no passado;
+      * Finalizado/Faltou -> não pode estar em dia futuro (registro retroativo ok).
+    Levanta ValueError (-> HTTP 400)."""
+    momento = datetime.fromisoformat(str(horario_de_parede))
+    referencia = agora()
+    if status in STATUS_FUTUROS and momento < referencia:
+        raise ValueError("Não é possível agendar para uma data ou horário que já passou.")
+    if status in STATUS_REALIZADOS and momento.date() > referencia.date():
+        raise ValueError(f"Um atendimento com status '{status}' não pode ter data no futuro.")
+    return horario_de_parede
+
+
 def _parse(valor):
     texto = str(valor).strip()
     if texto.endswith(("Z", "z")):
@@ -86,3 +111,39 @@ def inicio_do_dia(d: date):
 
 def fim_do_dia(d: date):
     return para_banco(f"{d.isoformat()}T23:59:59")
+
+
+# --- Meses do financeiro -------------------------------------------------------
+# Os lançamentos guardam instantes reais (TIMESTAMPTZ em UTC). "Mês" para a
+# clínica é o mês no fuso dela: um pagamento às 22h do dia 31 (horário de
+# Brasília) já é dia 1º em UTC, mas pertence ao mês que está acabando.
+
+def mes_atual():
+    """'YYYY-MM' de hoje no fuso da clínica."""
+    return hoje().strftime("%Y-%m")
+
+
+def inicio_do_mes_utc(mes):
+    """Início do mês 'YYYY-MM' no fuso da clínica, em ISO UTC (para filtrar no banco)."""
+    ano, m = (int(p) for p in mes.split("-"))
+    return datetime(ano, m, 1, tzinfo=fuso()).astimezone(timezone.utc).isoformat()
+
+
+def proximo_mes(mes):
+    ano, m = (int(p) for p in mes.split("-"))
+    ano, m = (ano + 1, 1) if m == 12 else (ano, m + 1)
+    return f"{ano:04d}-{m:02d}"
+
+
+def mes_na_clinica(instante):
+    """'YYYY-MM' de um timestamp do banco, convertido para o fuso da clínica.
+    Sem fuso explícito, é tratado como UTC (padrão das sessões do banco)."""
+    if not instante:
+        return ""
+    try:
+        dt = _parse(instante)
+    except (TypeError, ValueError):
+        return str(instante)[:7]
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(fuso()).strftime("%Y-%m")

@@ -1,7 +1,10 @@
+import re
+
 from flask import Blueprint, request, jsonify
 from app.database import supabase, cliente_admin
 from app import cache
 from app.auth_utils import get_token, get_contexto, exigir_clinica, tratar_erro, PERMISSOES_PADRAO
+from app.validators import numero_finito
 
 supabase_admin = cliente_admin()
 
@@ -16,6 +19,14 @@ CAMPOS_EQUIPE_PUBLICOS = {"id", "nome", "papel", "cro", "ativo", "clinica_id"}
 # O proprietário gerencia a equipe (permissões, % de repasse) e vê tudo da lista.
 COLUNAS_EQUIPE_DONO = "id, clinica_id, nome, papel, cro, ativo, permissoes, percentual_repasse, created_at"
 COLUNAS_EQUIPE_PUBLICAS = ", ".join(sorted(CAMPOS_EQUIPE_PUBLICOS))
+
+# CRO no padrão "CRO-UF 12345": sigla do estado (2 letras) + 5 dígitos.
+CRO_REGEX = re.compile(r"^CRO-[A-Z]{2} \d{5}$")
+MSG_CRO_INVALIDO = "CRO inválido. Use o formato CRO-UF 12345 (ex.: CRO-GO 12345)"
+
+
+def _normalizar_cro(valor):
+    return valor.strip().upper() if isinstance(valor, str) else ""
 
 
 def get_user_e_clinica(token):
@@ -102,9 +113,9 @@ def criar_membro():
             return jsonify({"error": "A senha deve ter no mínimo 8 caracteres"}), 400
 
         # CRO é obrigatório para cirurgiões-dentistas (Especialista).
-        cro = (data.get("cro") or "").strip()
-        if papel == "Especialista" and not cro:
-            return jsonify({"error": "CRO é obrigatório para o Especialista (ex.: CRO-SP 12345)"}), 400
+        cro = _normalizar_cro(data.get("cro")) if papel == "Especialista" else ""
+        if papel == "Especialista" and not CRO_REGEX.match(cro):
+            return jsonify({"error": MSG_CRO_INVALIDO}), 400
 
         # Cria o usuário no Supabase Auth usando a service role key
         auth_response = supabase_admin.auth.admin.create_user({
@@ -216,12 +227,16 @@ def atualizar_membro(usuario_id):
             atualizacao["nome"] = data["nome"].strip()
         if "papel" in data and data["papel"] in ["Especialista", "Recepção"]:
             atualizacao["papel"] = data["papel"]
+            # Trocar o papel troca o pacote de permissões: sem isso, quem era da
+            # Recepção virava Especialista mantendo as permissões da Recepção.
+            if data["papel"] != membro.data.get("papel"):
+                atualizacao["permissoes"] = dict(PERMISSOES_PADRAO.get(data["papel"], {}))
         if "cro" in data:
-            atualizacao["cro"] = (data.get("cro") or "").strip()
+            atualizacao["cro"] = _normalizar_cro(data.get("cro"))
         if "percentual_repasse" in data:
             try:
-                pct = float(data["percentual_repasse"])
-            except (TypeError, ValueError):
+                pct = numero_finito(data["percentual_repasse"])
+            except ValueError:
                 return jsonify({"error": "Percentual de repasse deve ser um número."}), 400
             if pct < 0 or pct > 100:
                 return jsonify({"error": "Percentual de repasse deve estar entre 0 e 100."}), 400
@@ -251,6 +266,8 @@ def atualizar_membro(usuario_id):
         papel_resultante = atualizacao.get("papel", membro.data.get("papel"))
         if papel_resultante != "Especialista":
             atualizacao["cro"] = None
+        elif "cro" in atualizacao and not CRO_REGEX.match(atualizacao["cro"]):
+            return jsonify({"error": MSG_CRO_INVALIDO}), 400
 
         if not atualizacao:
             return jsonify({"error": "Nenhum campo válido para atualizar"}), 400
@@ -378,6 +395,10 @@ def atualizar_permissoes(usuario_id):
         invalidas = set(novas.keys()) - chaves_validas
         if invalidas:
             return jsonify({"error": f"Permissões inválidas: {', '.join(invalidas)}"}), 400
+        # Só true/false: o texto "false" seria lido como verdadeiro.
+        nao_booleanas = sorted(k for k, v in novas.items() if not isinstance(v, bool))
+        if nao_booleanas:
+            return jsonify({"error": f"Valor inválido para: {', '.join(nao_booleanas)} (use true ou false)."}), 400
 
         permissoes_atuais = membro.data.get("permissoes") or {}
         permissoes_merged = {**permissoes_atuais, **novas}

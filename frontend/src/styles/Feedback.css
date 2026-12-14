@@ -93,23 +93,47 @@
 .toast-info .toast-faixa { background: var(--PrimaryColors); }
 .toast-info .toast-icone { background: var(--PrimaryColorsBack); color: var(--PrimaryColors); }
 
-/* BANNER */
+/* BANNER — card persistente no canto inferior direito (toasts ficam no superior). */
 .banner {
+    position: fixed;
+    right: var(--space-lg);
+    bottom: var(--space-lg);
+    z-index: var(--z-toast);
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 12px;
     box-sizing: border-box;
-    width: 100%;
-    margin-bottom: var(--space-lg);
-    padding: 14px 20px;
-    border: 1px solid;
+    width: min(420px, calc(100vw - 2 * var(--space-lg)));
+    padding: 14px 16px 14px 20px;
+    overflow: hidden;
+    background: var(--ThemeColor);
+    border: 1px solid var(--LineColor);
     border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
 }
-.banner > svg { flex-shrink: 0; }
-.banner-texto { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 500; }
-.banner-conexao { background: var(--DangerBack); border-color: var(--DangerText); color: var(--DangerText); }
-.banner-aviso { background: var(--WarningBack); border-color: var(--WarningText); color: var(--WarningText); }
-.banner-info { background: var(--PrimaryColorsBack); border-color: var(--PrimaryColorsTheme); color: var(--PrimaryColorsTheme); }
+.banner-icone {
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 32px; height: 32px; border-radius: 999px;
+}
+.banner-corpo { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.banner-texto { margin: 0; font-size: 13px; line-height: 1.5; font-weight: 500; color: var(--TextColor); }
+.banner-botao { padding: 6px 14px; font-size: 13px; }
+.banner-conexao .toast-faixa { background: var(--DangerText); }
+.banner-conexao .banner-icone { background: var(--DangerBack); color: var(--DangerText); }
+.banner-aviso .toast-faixa { background: var(--WarningText); }
+.banner-aviso .banner-icone { background: var(--WarningBack); color: var(--WarningText); }
+.banner-info .toast-faixa { background: var(--PrimaryColors); }
+.banner-info .banner-icone { background: var(--PrimaryColorsBack); color: var(--PrimaryColors); }
+
+/* CAMPO COM ERRO — qualquer campo marcado como inválido fica com borda vermelha. */
+input[aria-invalid="true"],
+select[aria-invalid="true"],
+textarea[aria-invalid="true"],
+canvas[aria-invalid="true"],
+button[aria-invalid="true"] {
+    border-color: var(--DangerText) !important;
+    box-shadow: 0 0 0 3px var(--DangerBack) !important;
+}
 
 /* SPINNER E BLOCO CARREGANDO */
 .spinner { color: var(--PrimaryColors); animation: spinner-giro 0.9s linear infinite; }
@@ -160,7 +184,7 @@
 .confirmacao-fundo {
     position: fixed;
     inset: 0;
-    z-index: var(--z-modal);
+    z-index: calc(var(--z-modal) + 10);
     display: flex;
     align-items: center;
     justify-content: center;

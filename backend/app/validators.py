@@ -4,6 +4,7 @@ Todas as funções levantam ValueError com mensagens em português quando a
 validação falha, permitindo que as rotas façam try/except e retornem HTTP 400.
 """
 
+import math
 import re
 from datetime import date, datetime
 
@@ -121,15 +122,37 @@ def validar_data_nascimento(data):
     return nascimento.isoformat()
 
 
-def validar_valor(valor):
-    """Valida um valor numérico maior que zero. Retorna float."""
+def numero_finito(valor, mensagem="Valor deve ser um número."):
+    """Converte para float recusando NaN e ±Infinity (e booleanos).
+
+    float("NaN") não levanta erro e NaN não é maior nem menor que nada, então
+    passava por qualquer checagem de limite (`n <= 0`, `n > 100`...). O banco
+    (NUMERIC) grava NaN, mas JSON não tem NaN: a listagem que lê esse registro
+    passa a devolver JSON inválido e a tela quebra. Toda conversão numérica de
+    entrada deve passar por aqui."""
+    if isinstance(valor, bool):
+        raise ValueError(mensagem)
     try:
         numero = float(valor)
-    except (TypeError, ValueError):
-        raise ValueError("Valor deve ser maior que zero.")
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(mensagem)
+    if not math.isfinite(numero):
+        raise ValueError(mensagem)
+    return numero
+
+
+# Maior valor que cabe em DECIMAL(10,2) (faturamento.valor).
+VALOR_MAXIMO = 99_999_999.99
+
+
+def validar_valor(valor):
+    """Valida um valor numérico finito maior que zero. Retorna float."""
+    numero = numero_finito(valor, "Valor deve ser maior que zero.")
 
     if numero <= 0:
         raise ValueError("Valor deve ser maior que zero.")
+    if numero > VALOR_MAXIMO:
+        raise ValueError("Valor muito alto.")
 
     return numero
 

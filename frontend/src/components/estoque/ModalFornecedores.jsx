@@ -1,96 +1,91 @@
 import { useState } from "react";
-import { Power } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import { apiCriarFornecedor, apiAtualizarFornecedor } from "../../services/api";
 import { useFeedback } from "../../hooks/useFeedback";
-import { formatPhone } from "../../utils/formatters";
+import { maskCNPJ, maskPhone, validarCNPJ, validarTelefone, validarEmail } from "../../utils/formatters";
 import ModalEstoque from "./ModalEstoque";
 
 const VAZIO = { nome: "", cnpj: "", telefone: "", email: "" };
 
-/* Lista os fornecedores ativos e cadastra novos. Fornecedor não é excluído,
-   só inativado, para não quebrar o histórico de entradas. */
-export default function ModalFornecedores({ fornecedores, onAlterado, onFechar }) {
+/* Cadastro (fornecedor ausente) ou edição (fornecedor informado) de um
+   fornecedor. A lista fica na tela /estoque/fornecedores.
+   CNPJ, telefone e e-mail são opcionais, mas quando preenchidos precisam ser
+   válidos — o backend aplica a mesma regra. */
+export default function ModalFornecedores({ fornecedor, onSalvo, onFechar }) {
     const { token } = useAuth();
-    const { toast, confirmar } = useFeedback();
-    const [form, setForm] = useState(VAZIO);
-    const [erro, setErro] = useState("");
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
+    const editando = Boolean(fornecedor);
+    const [form, setForm] = useState(() => editando ? {
+        nome: fornecedor.nome || "",
+        cnpj: maskCNPJ(fornecedor.cnpj || ""),
+        telefone: maskPhone(fornecedor.telefone || ""),
+        email: fornecedor.email || "",
+    } : VAZIO);
     const [salvando, setSalvando] = useState(false);
 
-    const set = (campo) => (e) => setForm(f => ({ ...f, [campo]: e.target.value }));
+    const MASCARAS = { cnpj: maskCNPJ, telefone: maskPhone };
+    const set = (campo) => (e) => {
+        const valor = MASCARAS[campo] ? MASCARAS[campo](e.target.value) : e.target.value;
+        setForm(f => ({ ...f, [campo]: valor }));
+    };
+
+    // Devolve [campo, mensagem] do primeiro problema, ou null.
+    function validar() {
+        if (!form.nome.trim()) return ["forn-nome", "Informe o nome do fornecedor."];
+        if (form.cnpj && !validarCNPJ(form.cnpj)) return ["forn-cnpj", "CNPJ inválido. Confira os 14 dígitos."];
+        if (form.telefone && !validarTelefone(form.telefone)) return ["forn-tel", "Telefone inválido. Informe DDD + número."];
+        if (form.email.trim() && !validarEmail(form.email.trim())) return ["forn-email", "E-mail inválido."];
+        return null;
+    }
 
     async function adicionar() {
-        if (!form.nome.trim()) return setErro("Informe o nome do fornecedor.");
+        const problema = validar();
+        if (problema) return erroCampo(...problema);
         setSalvando(true);
-        setErro("");
         try {
-            await apiCriarFornecedor(token, form);
-            toast({ tipo: "sucesso", titulo: "Fornecedor cadastrado", mensagem: form.nome.trim() });
-            setForm(VAZIO);
-            onAlterado();
+            const dados = {
+                nome: form.nome.trim(),
+                cnpj: form.cnpj.replace(/\D/g, ""),
+                telefone: form.telefone.replace(/\D/g, ""),
+                email: form.email.trim(),
+            };
+            const salvo = editando
+                ? await apiAtualizarFornecedor(token, fornecedor.id, dados)
+                : await apiCriarFornecedor(token, dados);
+            toast({ tipo: "sucesso", titulo: editando ? "Fornecedor atualizado" : "Fornecedor cadastrado", mensagem: dados.nome });
+            onSalvo(salvo);
         } catch (e) {
-            setErro(e.message);
+            erroDoServidor(e.message, { "forn-nome": /nome|existe/i, "forn-cnpj": /cnpj/i, "forn-tel": /telefone/i, "forn-email": /e-?mail/i }, "Não foi possível salvar o fornecedor");
         } finally {
             setSalvando(false);
         }
     }
 
-    async function inativar(f) {
-        const ok = await confirmar({
-            titulo: `Inativar ${f.nome}?`,
-            mensagem: "Ele deixa de aparecer nas listas. O histórico de entradas é mantido.",
-            acao: "Inativar",
-        });
-        if (!ok) return;
-        try {
-            await apiAtualizarFornecedor(token, f.id, { ativo: false });
-            toast({ tipo: "sucesso", titulo: "Fornecedor inativado", mensagem: f.nome });
-            onAlterado();
-        } catch (e) {
-            toast({ tipo: "erro", titulo: "Não foi possível inativar", mensagem: e.message });
-        }
-    }
-
     return (
         <ModalEstoque
-            titulo="Fornecedores"
-            subtitulo="Empresas de quem a clínica compra materiais e insumos."
-            erro={erro}
+            titulo={editando ? "Editar fornecedor" : "Novo fornecedor"}
+            subtitulo={editando ? `Altere os dados de ${fornecedor.nome}.` : "Empresa de quem a clínica compra materiais e insumos."}
             salvando={salvando}
             onCancelar={onFechar}
             onSalvar={adicionar}
-            textoSalvar="Adicionar fornecedor"
+            textoSalvar={editando ? "Salvar alterações" : "Adicionar fornecedor"}
         >
-            <div className="est-forn-lista">
-                {fornecedores.length === 0 && <p className="est-vazio" style={{ padding: "1rem" }}>Nenhum fornecedor cadastrado.</p>}
-                {fornecedores.map(f => (
-                    <div key={f.id} className="est-forn-linha">
-                        <div style={{ minWidth: 0 }}>
-                            <strong>{f.nome}</strong>
-                            <small>{[f.cnpj, f.telefone && formatPhone(f.telefone), f.email].filter(Boolean).join(" · ") || "Sem contato cadastrado"}</small>
-                        </div>
-                        <button type="button" className="est-btn-icone perigo" onClick={() => inativar(f)} title="Inativar fornecedor" aria-label={`Inativar ${f.nome}`}>
-                            <Power size={15} strokeWidth={2} />
-                        </button>
-                    </div>
-                ))}
-            </div>
             <div className="est-form-grid">
                 <div className="field inteiro">
-                    <label>Nome *</label>
-                    <input placeholder="Ex.: Dental Sul Distribuidora" value={form.nome} onChange={set("nome")} maxLength={120} />
+                    <label htmlFor="forn-nome">Nome *</label>
+                    <input id="forn-nome" required placeholder="Ex.: Dental Sul Distribuidora" value={form.nome} onChange={set("nome")} maxLength={120} autoFocus />
                 </div>
                 <div className="field">
-                    <label>CNPJ</label>
-                    <input placeholder="00.000.000/0000-00" value={form.cnpj} onChange={set("cnpj")} maxLength={20} />
+                    <label htmlFor="forn-cnpj">CNPJ</label>
+                    <input id="forn-cnpj" placeholder="00.000.000/0000-00" value={form.cnpj} onChange={set("cnpj")} inputMode="numeric" />
                 </div>
                 <div className="field">
-                    <label>Telefone</label>
-                    <input placeholder="(62) 99999-0000" value={form.telefone} onChange={set("telefone")} maxLength={20} />
+                    <label htmlFor="forn-tel">Telefone</label>
+                    <input id="forn-tel" placeholder="(DD) 90000-0000" value={form.telefone} onChange={set("telefone")} inputMode="tel" />
                 </div>
                 <div className="field inteiro">
-                    <label>E-mail</label>
-                    <input type="email" placeholder="contato@fornecedor.com" value={form.email} onChange={set("email")} maxLength={120} />
+                    <label htmlFor="forn-email">E-mail</label>
+                    <input id="forn-email" type="email" placeholder="contato@fornecedor.com.br" value={form.email} onChange={set("email")} maxLength={120} />
                 </div>
             </div>
         </ModalEstoque>

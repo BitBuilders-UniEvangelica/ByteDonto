@@ -31,7 +31,7 @@ cruzadas entre clínicas.
 from datetime import date, datetime, timedelta, timezone
 from flask import Blueprint, request, jsonify
 from app.database import supabase
-from app.validators import campo_obrigatorio, validar_enum
+from app.validators import campo_obrigatorio, numero_finito, validar_enum
 from app.auth_utils import (
     get_token, get_contexto, exigir_permissao, exigir_clinica, tratar_erro,
 )
@@ -63,8 +63,8 @@ def estado_inicial_do_pacote(resultado):
 
 def _numero(valor, campo, minimo, maximo, inteiro=False):
     try:
-        n = int(valor) if inteiro else float(valor)
-    except (TypeError, ValueError):
+        n = int(valor) if inteiro else numero_finito(valor)
+    except (TypeError, ValueError, OverflowError):
         raise ValueError(f"O campo '{campo}' deve ser numérico.")
     if n < minimo or n > maximo:
         raise ValueError(f"O campo '{campo}' deve estar entre {minimo} e {maximo}.")

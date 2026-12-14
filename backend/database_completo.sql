@@ -108,7 +108,7 @@ ALTER TABLE atendimentos ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME
 -- Status com 'Aguardando' (sala de espera após check-in)
 ALTER TABLE atendimentos DROP CONSTRAINT IF EXISTS atendimentos_status_check;
 ALTER TABLE atendimentos ADD CONSTRAINT atendimentos_status_check
-  CHECK (status IN ('Agendado', 'Aguardando', 'Cancelado', 'Finalizado', 'Faltou'));
+  CHECK (status IN ('Agendado', 'Aguardando', 'Em Atendimento', 'Cancelado', 'Finalizado', 'Faltou'));
 
 -- ------------------------------------------------------------
 -- 5. FATURAMENTO
@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS faturamento (
 
 ALTER TABLE faturamento ADD COLUMN IF NOT EXISTS descricao TEXT;
 ALTER TABLE faturamento ADD COLUMN IF NOT EXISTS plano_item_id UUID;
+ALTER TABLE faturamento ADD COLUMN IF NOT EXISTS pago_em TIMESTAMPTZ;  -- quando virou Pago (base da receita do mês)
 
 -- ------------------------------------------------------------
 -- 6. PLANOS DE TRATAMENTO

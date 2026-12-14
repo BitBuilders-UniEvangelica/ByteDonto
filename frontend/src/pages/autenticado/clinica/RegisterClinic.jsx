@@ -8,7 +8,6 @@ import SideBar from "../../../components/bar/SideBar"
 import { useOwnerSidebar } from "../../../hooks/useSidebar";
 import { ArrowLeft } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
-import { ErroCampo } from "../../../components/feedback/Feedback";
 import '../../../styles/clinic.css';
 import '../../../styles/Forms.css';
 
@@ -18,8 +17,7 @@ function RegisterClinic() {
     const navigate = useNavigate();
     
     const [loading, setLoading] = useState(false);
-    const [erroCnpj, setErroCnpj] = useState("");
-    const { toast } = useFeedback();
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
 
     const [name_clinic, setNameClinic] = useState("");
     const [CNPJ, setCNPJ] = useState("");
@@ -40,11 +38,9 @@ function RegisterClinic() {
 
     async function handleSubmit(e) {
         e.preventDefault();
-        setErroCnpj("");
 
         if (CNPJ && !validarCNPJ(CNPJ)) {
-            setErroCnpj("CNPJ inválido. Confira os 14 dígitos.");
-            toast({ tipo: "erro", titulo: "Não foi possível salvar", mensagem: "Corrija os campos destacados e tente novamente." });
+            erroCampo("CNPJ", "CNPJ inválido. Confira os 14 dígitos.");
             return;
         }
 
@@ -75,7 +71,7 @@ function RegisterClinic() {
             toast({ tipo: "sucesso", titulo: "Clínica registrada com sucesso!", mensagem: `${name_clinic} já aparece em Minhas Clínicas.` });
             navigate(`/owner/clinic/`);
         } catch (err) {
-            toast({ tipo: "erro", titulo: "Não foi possível registrar a clínica", mensagem: err.message || "Tente novamente em instantes." });
+            erroDoServidor(err.message, { name_clinic: /nome/i, CNPJ: /cnpj/i, whatsapp: /whats/i, telefone: /telefone/i }, "Não foi possível registrar a clínica");
         } finally {
             setLoading(false);
         }
@@ -105,7 +101,7 @@ function RegisterClinic() {
                                 <div className="field">
                                     <label htmlFor="name_clinic">Nome da Clínica *</label>
                                     <input
-                                        id="name_clinic"
+                                        id="name_clinic" required
                                         type="text"
                                         value={name_clinic}
                                         onChange={(e) => setNameClinic(e.target.value)}
@@ -116,14 +112,11 @@ function RegisterClinic() {
                                     <div className="field">
                                         <label htmlFor="CNPJ">CNPJ *</label>
                                         <input
-                                            id="CNPJ"
+                                            id="CNPJ" required
                                             type="text"
                                             value={CNPJ}
-                                            className={erroCnpj ? "campo-invalido" : undefined}
-                                            aria-invalid={!!erroCnpj}
-                                            onChange={(e) => { setCNPJ(maskCNPJ(e.target.value)); setErroCnpj(""); }}
+                                            onChange={(e) => setCNPJ(maskCNPJ(e.target.value))}
                                         />
-                                        <ErroCampo>{erroCnpj}</ErroCampo>
                                     </div>
                                     
                                     <div className="field">
@@ -155,7 +148,7 @@ function RegisterClinic() {
                                     <div className="field">
                                         <label htmlFor="whatsapp">Whatsapp da Clínica *</label>
                                         <input
-                                            id="whatsapp"
+                                            id="whatsapp" required
                                             type="text"
                                             value={whatsapp}
                                             onChange={(e) => setWhatsapp(maskPhone(e.target.value))}

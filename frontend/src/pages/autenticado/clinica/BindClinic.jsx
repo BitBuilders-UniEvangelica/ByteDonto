@@ -1,13 +1,14 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { apiGetEquipe, apiCriarMembro, apiRemoverMembro, apiAtualizarMembro, apiAtualizarPermissoes, apiRedefinirSenha } from "../../../services/api";
 import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import { useOwnerSidebar } from "../../../hooks/useSidebar";
-import { validarEmail, formatDate } from "../../../utils/formatters";
-import { ArrowLeft, CheckCircle2, UserPlus, AlertTriangle, EllipsisVertical, Power, KeyRound, ShieldCheck, Pencil, Trash2 } from "lucide-react";
+import { validarEmail, formatDate, maskCRO, validarCRO, CRO_PREFIXO } from "../../../utils/formatters";
+import { ArrowLeft, CheckCircle2, UserPlus, AlertTriangle, Power, KeyRound, ShieldCheck, Pencil, Trash2 } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
+import MenuAcoes from "../../../components/menu/MenuAcoes";
 import { BlocoCarregando, Banner, EstadoErro } from "../../../components/feedback/Feedback";
 import "../../../styles/clinic.css";
 import "../../../styles/Forms.css";
@@ -33,120 +34,38 @@ const PAPEL_LABEL = {
     "Recepção": { label: "Recepção", bg: "var(--SuccessBack)", cor: "var(--SuccessText)" },
 };
 
-const FORM_INICIAL = { nome: "", email: "", senha: "", papel: "Especialista", cro: "" };
+const FORM_INICIAL = { nome: "", email: "", senha: "", papel: "Especialista", cro: CRO_PREFIXO };
+// Erros da API ao criar membro -> campo a destacar.
+const ERROS_MEMBRO = { email: /e-?mail|already|registered|cadastrad/i, senha: /senha|password/i, cro: /CRO/, nome: /nome/i };
+const MSG_CRO_INVALIDO = "CRO inválido. Use o formato CRO-UF 12345 (ex.: CRO-GO 12345).";
 
-/* Menu de ações de um membro (botão de 3 pontos).
-   O menu usa position: fixed porque a tabela corta o que passa da borda
-   (overflow: hidden). As coordenadas do botão vêm em pixels de tela, então
-   são divididas pelo zoom global do app (--app-zoom) antes de posicionar.
-   No celular o menu abre como gaveta presa ao rodapé da tela: não depende
-   dessas coordenadas, que o Safari do iPhone calcula diferente com zoom. */
-function MenuAcoes({ itens, rotulo }) {
-    const [pos, setPos] = useState(null);
-    const botaoRef = useRef(null);
-    const menuRef = useRef(null);
-    const fundoRef = useRef(null);
-    const aberto = pos !== null;
-    const gaveta = pos?.gaveta === true;
+/* Campo de CRO com o prefixo "CRO-" travado: o cursor não entra no prefixo
+   e o Backspace não o apaga. O restante é mascarado por maskCRO. */
+function CampoCRO({ id, value, onChange }) {
+    const tam = CRO_PREFIXO.length;
 
-    function alternar() {
-        if (aberto) { setPos(null); return; }
-        if (window.matchMedia("(max-width: 768px)").matches) { setPos({ gaveta: true }); return; }
-        const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
-        const r = botaoRef.current.getBoundingClientRect();
-        const alturaMenu = itens.length * 40 + 12;
-        const abreParaCima = (window.innerHeight - r.bottom) / zoom < alturaMenu + 8;
-        setPos({
-            right: (window.innerWidth - r.right) / zoom,
-            ...(abreParaCima ? { bottom: (window.innerHeight - r.top) / zoom + 4 } : { top: r.bottom / zoom + 4 }),
-        });
+    function prenderCursor(e) {
+        const el = e.target;
+        if (el.selectionStart < tam) {
+            el.setSelectionRange(tam, Math.max(tam, el.selectionEnd));
+        }
     }
 
-    // Fecha ao clicar fora, apertar Esc, rolar ou redimensionar a tela.
-    useEffect(() => {
-        if (!aberto) return;
-        const fechar = () => setPos(null);
-        const aoClicar = (e) => {
-            // O fundo escuro da gaveta fecha pelo próprio onClick (evita que o
-            // toque "atravesse" e acione o que estiver embaixo).
-            if (menuRef.current?.contains(e.target) || botaoRef.current?.contains(e.target) || e.target === fundoRef.current) return;
-            fechar();
-        };
-        const aoTeclar = (e) => { if (e.key === "Escape") fechar(); };
-        document.addEventListener("mousedown", aoClicar);
-        document.addEventListener("keydown", aoTeclar);
-        window.addEventListener("scroll", fechar, true);
-        window.addEventListener("resize", fechar);
-        return () => {
-            document.removeEventListener("mousedown", aoClicar);
-            document.removeEventListener("keydown", aoTeclar);
-            window.removeEventListener("scroll", fechar, true);
-            window.removeEventListener("resize", fechar);
-        };
-    }, [aberto]);
+    function aoTeclar(e) {
+        const { selectionStart: ini, selectionEnd: fim } = e.target;
+        if (e.key === "Backspace" && ini === fim && ini <= tam) e.preventDefault();
+        if (e.key === "Delete" && fim < tam) e.preventDefault();
+        if (e.key === "Home") {
+            e.preventDefault();
+            e.target.setSelectionRange(tam, tam);
+        }
+    }
 
     return (
-        <>
-            <button
-                ref={botaoRef}
-                type="button"
-                onClick={alternar}
-                aria-label={rotulo}
-                title={rotulo}
-                aria-haspopup="menu"
-                aria-expanded={aberto}
-                style={{
-                    width: "34px", height: "34px", padding: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
-                    background: aberto ? "var(--PrimaryColorsBack)" : "transparent",
-                    color: aberto ? "var(--PrimaryColorsTheme)" : "var(--TextColor75)",
-                    border: "1px solid var(--LineColor)", borderRadius: "8px", cursor: "pointer",
-                }}>
-                <EllipsisVertical size={18} strokeWidth={2} />
-            </button>
-            {aberto && gaveta && (
-                <div ref={fundoRef} className="acoes-backdrop" onClick={() => setPos(null)} />
-            )}
-            {aberto && (
-                <div
-                    ref={menuRef}
-                    role="menu"
-                    style={gaveta ? {
-                        position: "fixed", left: 0, right: 0, bottom: 0, zIndex: "calc(var(--z-dropdown) + 1)", padding: "12px 12px 24px",
-                        background: "var(--ThemeColor)", borderTop: "1px solid var(--LineColor)", borderRadius: "16px 16px 0 0",
-                        boxShadow: "var(--shadow-md)", display: "flex", flexDirection: "column", gap: "4px",
-                    } : {
-                        position: "fixed", ...pos, zIndex: "var(--z-dropdown)", minWidth: "190px", padding: "6px",
-                        background: "var(--ThemeColor)", border: "1px solid var(--LineColor)", borderRadius: "10px",
-                        boxShadow: "var(--shadow-md)", display: "flex", flexDirection: "column",
-                    }}>
-                    {gaveta && (
-                        <p style={{ margin: "4px 12px 8px", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)" }}>{rotulo}</p>
-                    )}
-                    {itens.map(({ label, cor, onClick, disabled, ...item }) => {
-                        const Icon = item.Icon;
-                        return (
-                        <button
-                            key={label}
-                            type="button"
-                            role="menuitem"
-                            disabled={disabled}
-                            onClick={() => { setPos(null); onClick(); }}
-                            onMouseEnter={e => { e.currentTarget.style.background = "var(--BackColor)"; }}
-                            onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}
-                            style={{
-                                display: "flex", alignItems: "center", gap: "10px", width: "100%", height: gaveta ? "48px" : "40px", padding: "0 12px",
-                                background: "transparent", border: "none", borderRadius: "8px", textAlign: "left",
-                                color: cor || "var(--TextColor)", fontSize: gaveta ? "15px" : "13px", fontWeight: 600, fontFamily: "inherit",
-                                cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1,
-                            }}>
-                            <Icon size={16} strokeWidth={2} />
-                            {label}
-                        </button>
-                        );
-                    })}
-                </div>
-            )}
-        </>
+        <input id={id} type="text" value={value || CRO_PREFIXO}
+            onChange={e => onChange(maskCRO(e.target.value))}
+            onKeyDown={aoTeclar} onSelect={prenderCursor} onFocus={prenderCursor}
+            maxLength={12} autoComplete="off" placeholder="CRO-SP 12345" />
     );
 }
 
@@ -157,13 +76,12 @@ function BindClinic() {
     const [equipe, setEquipe] = useState([]);
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState(null);
-    const { toast, confirmar } = useFeedback();
+    const { toast, confirmar, erroCampo, erroDoServidor } = useFeedback();
 
     // Modal de criação
     const [showForm, setShowForm] = useState(false);
     const [form, setForm] = useState(FORM_INICIAL);
     const [enviando, setEnviando] = useState(false);
-    const [formErro, setFormErro] = useState(null);
     const [formSucesso, setFormSucesso] = useState(null);
 
     // Modal de edição
@@ -171,14 +89,12 @@ function BindClinic() {
     const [membroEditando, setMembroEditando] = useState(null);
     const [editForm, setEditForm] = useState({ nome: "", papel: "", percentual_repasse: 0, cro: "" });
     const [editEnviando, setEditEnviando] = useState(false);
-    const [editErro, setEditErro] = useState(null);
 
     // Modal de permissões
     const [showPerm, setShowPerm] = useState(false);
     const [membroPermissoes, setMembroPermissoes] = useState(null);
     const [permForm, setPermForm] = useState({});
     const [permSalvando, setPermSalvando] = useState(false);
-    const [permErro, setPermErro] = useState(null);
     const [permSucesso, setPermSucesso] = useState(false);
 
     // Modal de redefinir senha
@@ -186,7 +102,6 @@ function BindClinic() {
     const [membroSenha, setMembroSenha] = useState(null);
     const [senhaForm, setSenhaForm] = useState({ senha: "", confirma: "" });
     const [senhaEnviando, setSenhaEnviando] = useState(false);
-    const [senhaErro, setSenhaErro] = useState(null);
     const [senhaSucesso, setSenhaSucesso] = useState(false);
 
     // Confirmação de remoção
@@ -220,29 +135,28 @@ function BindClinic() {
     // --- Criar membro ---
     function abrirForm() {
         setForm(FORM_INICIAL);
-        setFormErro(null);
         setFormSucesso(null);
         setShowForm(true);
     }
 
     async function handleCriar(e) {
         e.preventDefault();
-        setFormErro(null);
         setFormSucesso(null);
 
         if (!validarEmail(form.email)) {
-            setFormErro("E-mail inválido.");
+            erroCampo("email", "E-mail inválido. Confira o endereço digitado.");
             return;
         }
 
-        if (form.papel === "Especialista" && !form.cro.trim()) {
-            setFormErro("CRO é obrigatório para o Especialista (ex.: CRO-SP 12345).");
+        if (form.papel === "Especialista" && !validarCRO(form.cro)) {
+            erroCampo("cro", MSG_CRO_INVALIDO);
             return;
         }
 
         setEnviando(true);
         try {
-            const novo = await apiCriarMembro(token, form);
+            const payload = { ...form, cro: form.papel === "Especialista" ? form.cro : "" };
+            const novo = await apiCriarMembro(token, payload);
             setFormSucesso(`${novo.nome} adicionado com sucesso!`);
             setEquipe(prev => [...prev, { id: novo.id, nome: novo.nome, papel: novo.papel, created_at: new Date().toISOString() }]);
             toast({ tipo: "sucesso", titulo: "Membro adicionado", mensagem: `${novo.nome} já pode entrar no sistema.` });
@@ -251,7 +165,7 @@ function BindClinic() {
                 setFormSucesso(null);
             }, 1500);
         } catch (e) {
-            setFormErro(e.message);
+            erroDoServidor(e.message, ERROS_MEMBRO, "Não foi possível adicionar o membro");
         } finally {
             setEnviando(false);
         }
@@ -264,20 +178,18 @@ function BindClinic() {
             nome: membro.nome,
             papel: membro.papel,
             percentual_repasse: Number(membro.percentual_repasse || 0),
-            cro: membro.cro || "",
+            cro: maskCRO(membro.cro),
         });
-        setEditErro(null);
         setShowEdit(true);
     }
 
     async function handleEditar(e) {
         e.preventDefault();
-        if (editForm.papel === "Especialista" && !String(editForm.cro || "").trim()) {
-            setEditErro("CRO é obrigatório para o Especialista (ex.: CRO-SP 12345).");
+        if (editForm.papel === "Especialista" && !validarCRO(editForm.cro)) {
+            erroCampo("edit-cro", MSG_CRO_INVALIDO);
             return;
         }
         setEditEnviando(true);
-        setEditErro(null);
         try {
             // CRO só vale para Especialista; ao mudar para outro papel, zera o CRO.
             const payload = { ...editForm };
@@ -287,7 +199,7 @@ function BindClinic() {
             setShowEdit(false);
             toast({ tipo: "sucesso", titulo: "Alterações salvas", mensagem: `Dados de ${editForm.nome} atualizados.` });
         } catch (e) {
-            setEditErro(e.message);
+            erroDoServidor(e.message, { "edit-nome": /nome/i, "edit-cro": /CRO/, "edit-pct": /percentual|repasse/i }, "Não foi possível salvar as alterações");
         } finally {
             setEditEnviando(false);
         }
@@ -297,20 +209,18 @@ function BindClinic() {
     function abrirSenha(membro) {
         setMembroSenha(membro);
         setSenhaForm({ senha: "", confirma: "" });
-        setSenhaErro(null);
         setSenhaSucesso(false);
         setShowSenha(true);
     }
 
     async function handleRedefinirSenha(e) {
         e.preventDefault();
-        setSenhaErro(null);
         if (senhaForm.senha.length < 8) {
-            setSenhaErro("A senha deve ter no mínimo 8 caracteres.");
+            erroCampo("nova-senha", "A senha deve ter no mínimo 8 caracteres.");
             return;
         }
         if (senhaForm.senha !== senhaForm.confirma) {
-            setSenhaErro("As senhas não conferem.");
+            erroCampo(["nova-senha", "confirma-senha"], "As senhas não conferem.");
             return;
         }
         setSenhaEnviando(true);
@@ -319,7 +229,7 @@ function BindClinic() {
             setSenhaSucesso(true);
             setSenhaForm({ senha: "", confirma: "" });
         } catch (err) {
-            setSenhaErro(err.message);
+            erroDoServidor(err.message, { "nova-senha": /senha/i }, "Não foi possível redefinir a senha");
         } finally {
             setSenhaEnviando(false);
         }
@@ -329,7 +239,6 @@ function BindClinic() {
     function abrirPermissoes(membro) {
         setMembroPermissoes(membro);
         setPermForm(membro.permissoes || {});
-        setPermErro(null);
         setPermSucesso(false);
         setShowPerm(true);
     }
@@ -337,7 +246,6 @@ function BindClinic() {
     async function handleSalvarPermissoes(e) {
         e.preventDefault();
         setPermSalvando(true);
-        setPermErro(null);
         try {
             const resultado = await apiAtualizarPermissoes(token, membroPermissoes.id, permForm);
             setEquipe(prev => prev.map(m =>
@@ -347,7 +255,7 @@ function BindClinic() {
             toast({ tipo: "sucesso", titulo: "Permissões salvas", mensagem: `Acessos de ${membroPermissoes.nome} atualizados.` });
             setTimeout(() => setShowPerm(false), 1200);
         } catch (e) {
-            setPermErro(e.message);
+            toast({ tipo: "erro", titulo: "Não foi possível salvar as permissões", mensagem: e.message });
         } finally {
             setPermSalvando(false);
         }
@@ -417,11 +325,6 @@ function BindClinic() {
                             </div>
                         ) : (
                             <form onSubmit={handleCriar}>
-                                {formErro && (
-                                    <div style={{ background: "var(--DangerBack)", color: "var(--DangerText)", padding: "10px 14px", borderRadius: "8px", marginBottom: "1rem", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
-                                        <AlertTriangle size={16} strokeWidth={2} /> {formErro}
-                                    </div>
-                                )}
                                 <div className="field">
                                     <label htmlFor="nome">Nome completo *</label>
                                     <input id="nome" type="text" required value={form.nome}
@@ -434,13 +337,13 @@ function BindClinic() {
                                 </div>
                                 <div className="field">
                                     <label htmlFor="senha">Senha de acesso *</label>
-                                    <input id="senha" type="password" required minLength={6} value={form.senha}
+                                    <input id="senha" type="password" required minLength={8} value={form.senha}
                                         onChange={e => setForm(p => ({ ...p, senha: e.target.value }))}
-                                        placeholder="Mínimo 6 caracteres" />
+                                        placeholder="Mínimo 8 caracteres" />
                                 </div>
                                 <div className="field">
                                     <label htmlFor="papel">Nível de acesso *</label>
-                                    <select id="papel" value={form.papel}
+                                    <select id="papel" required value={form.papel}
                                         onChange={e => setForm(p => ({ ...p, papel: e.target.value }))}>
                                         {PAPEIS.map(p => (
                                             <option key={p} value={p}>{p === "Recepção" ? "Recepção / Atendimento" : p}</option>
@@ -450,9 +353,8 @@ function BindClinic() {
                                 {form.papel === "Especialista" && (
                                     <div className="field">
                                         <label htmlFor="cro">CRO (Registro no Conselho) *</label>
-                                        <input id="cro" type="text" value={form.cro}
-                                            onChange={e => setForm(p => ({ ...p, cro: e.target.value }))}
-                                            placeholder="Ex.: CRO-SP 12345" />
+                                        <CampoCRO id="cro" value={form.cro}
+                                            onChange={cro => setForm(p => ({ ...p, cro }))} />
                                         <p style={{ fontSize: "12px", color: "var(--TextColor75)", margin: "6px 0 0 0" }}>
                                             Obrigatório para cirurgiões-dentistas. Aparece no prontuário e nas prescrições.
                                         </p>
@@ -485,11 +387,6 @@ function BindClinic() {
                             </p>
                         </div>
                         <form onSubmit={handleEditar}>
-                            {editErro && (
-                                <div style={{ background: "var(--DangerBack)", color: "var(--DangerText)", padding: "10px 14px", borderRadius: "8px", marginBottom: "1rem", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
-                                    <AlertTriangle size={16} strokeWidth={2} /> {editErro}
-                                </div>
-                            )}
                             <div className="field">
                                 <label htmlFor="edit-nome">Nome completo *</label>
                                 <input id="edit-nome" type="text" required value={editForm.nome}
@@ -497,7 +394,7 @@ function BindClinic() {
                             </div>
                             <div className="field">
                                 <label htmlFor="edit-papel">Nível de acesso *</label>
-                                <select id="edit-papel" value={editForm.papel}
+                                <select id="edit-papel" required value={editForm.papel}
                                     onChange={e => setEditForm(p => ({ ...p, papel: e.target.value }))}>
                                     {PAPEIS.map(p => (
                                         <option key={p} value={p}>{p === "Recepção" ? "Recepção / Atendimento" : p}</option>
@@ -507,9 +404,8 @@ function BindClinic() {
                             {editForm.papel === "Especialista" && (
                                 <div className="field">
                                     <label htmlFor="edit-cro">CRO (Registro no Conselho) *</label>
-                                    <input id="edit-cro" type="text" value={editForm.cro}
-                                        onChange={e => setEditForm(p => ({ ...p, cro: e.target.value }))}
-                                        placeholder="Ex.: CRO-SP 12345" />
+                                    <CampoCRO id="edit-cro" value={editForm.cro}
+                                        onChange={cro => setEditForm(p => ({ ...p, cro }))} />
                                 </div>
                             )}
                             {editForm.papel === "Especialista" && (
@@ -568,11 +464,6 @@ function BindClinic() {
                             </div>
                         ) : (
                             <form onSubmit={handleRedefinirSenha}>
-                                {senhaErro && (
-                                    <div style={{ background: "var(--DangerBack)", color: "var(--DangerText)", padding: "10px 14px", borderRadius: "8px", marginBottom: "1rem", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
-                                        <AlertTriangle size={16} strokeWidth={2} /> {senhaErro}
-                                    </div>
-                                )}
                                 <div className="field">
                                     <label htmlFor="nova-senha">Nova senha *</label>
                                     <input id="nova-senha" type="password" required minLength={8} value={senhaForm.senha}
@@ -619,11 +510,6 @@ function BindClinic() {
                             </div>
                         ) : (
                             <form onSubmit={handleSalvarPermissoes}>
-                                {permErro && (
-                                    <div style={{ background: "var(--DangerBack)", color: "var(--DangerText)", padding: "10px 14px", borderRadius: "8px", marginBottom: "1rem", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px" }}>
-                                        <AlertTriangle size={16} strokeWidth={2} /> {permErro}
-                                    </div>
-                                )}
 
                                 <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "1.5rem" }}>
                                     {Object.entries(LABELS_PERMISSAO).map(([chave, label]) => (

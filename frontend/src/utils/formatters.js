@@ -148,3 +148,66 @@ export function validarTelefone(v) {
     const d = String(v || "").replace(/\D/g, "");
     return d.length === 10 || d.length === 11;
 }
+
+// CRO no padrão "CRO-UF 12345": prefixo fixo, 2 letras maiúsculas (UF) e
+// 5 dígitos. O número só é aceito depois que a UF estiver completa.
+export const CRO_PREFIXO = "CRO-";
+export const CRO_REGEX = /^CRO-[A-Z]{2} \d{5}$/;
+
+export function maskCRO(v) {
+    const resto = String(v || "").toUpperCase().replace(/^C?R?O?-?/, "");
+    const limpo = resto.replace(/[^A-Z0-9]/g, "");
+    const uf = limpo.match(/^[A-Z]{0,2}/)[0];
+    const numero = uf.length === 2 ? limpo.slice(2).replace(/\D/g, "").slice(0, 5) : "";
+    return CRO_PREFIXO + uf + (numero ? " " + numero : "");
+}
+
+export function validarCRO(v) {
+    return CRO_REGEX.test(String(v || ""));
+}
+
+/* ---- Datas (sempre no fuso local do navegador, no formato dos inputs) ---- */
+
+const _2 = (n) => String(n).padStart(2, "0");
+
+/* Hoje como AAAA-MM-DD (formato do input type="date"). Usa o calendário local:
+   toISOString() é UTC e, no Brasil, depois das 21h já devolveria o dia seguinte. */
+export function hojeLocal() {
+    const d = new Date();
+    return `${d.getFullYear()}-${_2(d.getMonth() + 1)}-${_2(d.getDate())}`;
+}
+
+/* Hora atual como HH:MM (formato do input type="time"). */
+export function horaLocal() {
+    const d = new Date();
+    return `${_2(d.getHours())}:${_2(d.getMinutes())}`;
+}
+
+/* Limites aceitos para data de nascimento (mesma regra do backend: até 120 anos). */
+export const IDADE_MAXIMA = 120;
+export function nascimentoMinimo() {
+    const d = new Date();
+    return `${d.getFullYear() - IDADE_MAXIMA}-01-01`;
+}
+
+/* Data AAAA-MM-DD válida (ano com 4 dígitos e dia que existe no calendário). */
+export function dataValida(v) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ""))) return false;
+    const [a, m, d] = v.split("-").map(Number);
+    const dt = new Date(a, m - 1, d);
+    return dt.getFullYear() === a && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+/* Mensagem de erro da data de nascimento, ou null se estiver ok. */
+export function erroDataNascimento(v) {
+    if (!dataValida(v)) return "Data de nascimento inválida.";
+    if (v > hojeLocal()) return "A data de nascimento não pode estar no futuro.";
+    if (v < nascimentoMinimo()) return "Data de nascimento inválida (mais de 120 anos).";
+    return null;
+}
+
+/* Data + hora (AAAA-MM-DD e HH:MM) já passaram? Comparação por texto funciona
+   porque os dois formatos são de largura fixa. */
+export function momentoNoPassado(data, hora) {
+    return `${data}T${hora || "00:00"}` < `${hojeLocal()}T${horaLocal()}`;
+}

@@ -19,17 +19,16 @@ export default function PlanoDeTratamento({ pacienteId, token, itemInicial, onCo
     const [observacoes, setObservacoes] = useState("");
     const [itens, setItens] = useState([{ ...ITEM_VAZIO }]);
     const [salvando, setSalvando] = useState(false);
-    const [erro, setErro] = useState(null);
-    const { toast } = useFeedback();
+    const { toast, erroDoServidor } = useFeedback();
     const formRef = useRef(null);
 
     useEffect(() => {
         if (!pacienteId) { setLoading(false); return; }
         apiGetPlanos(token, pacienteId)
             .then(setPlanos)
-            .catch(e => setErro(e.message))
+            .catch(e => toast({ tipo: "erro", titulo: "Não foi possível carregar os planos", mensagem: e.message }))
             .finally(() => setLoading(false));
-    }, [pacienteId, token]);
+    }, [pacienteId, token, toast]);
 
     // Quando o dentista clicou "+ Adicionar ao Plano" no odontograma, abrimos o
     // formulário já com o procedimento e o dente preenchidos. Se já estiver
@@ -67,14 +66,14 @@ export default function PlanoDeTratamento({ pacienteId, token, itemInicial, onCo
 
     async function handleCriar(e) {
         e.preventDefault();
-        setSalvando(true); setErro(null);
+        setSalvando(true);
         try {
             const novo = await apiCriarPlano(token, { paciente_id: pacienteId, titulo, observacoes, itens });
             setPlanos(p => [novo, ...p]);
             setMostrarForm(false);
             setTitulo("Plano de Tratamento"); setObservacoes(""); setItens([{ ...ITEM_VAZIO }]);
             toast({ tipo: "sucesso", titulo: "Plano de tratamento criado", mensagem: titulo });
-        } catch(e) { setErro(e.message); }
+        } catch(e) { erroDoServidor(e.message, {}, "Não foi possível criar o plano"); }
         finally { setSalvando(false); }
     }
 
@@ -102,18 +101,17 @@ export default function PlanoDeTratamento({ pacienteId, token, itemInicial, onCo
             {mostrarForm && (
                 <form ref={formRef} onSubmit={handleCriar} style={{background:"var(--ThemeColor)",border:"1px solid var(--LineColor)",borderRadius:"var(--radius-lg)",padding:"1.5rem",display:"flex",flexDirection:"column",gap:"1rem"}}>
                     <h4 style={{margin:0,color:"var(--PrimaryColorsTheme)"}}>Novo Plano / Orçamento</h4>
-                    {erro && <div style={{background:"var(--DangerBack)",color:"var(--DangerText)",padding:"10px 14px",borderRadius:"var(--radius-sm)",fontSize:"14px"}}>{erro}</div>}
 
-                    <input value={titulo} onChange={e=>setTitulo(e.target.value)} placeholder="Título do plano" required style={{padding:"10px 12px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"14px"}} />
+                    <input value={titulo} onChange={e=>setTitulo(e.target.value)} placeholder="Título do plano" aria-label="Título do plano" required style={{padding:"10px 12px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"14px"}} />
                     <textarea value={observacoes} onChange={e=>setObservacoes(e.target.value)} rows={2} placeholder="Observações gerais..." style={{padding:"10px 12px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"14px",fontFamily:"inherit",resize:"vertical"}} />
 
                     <div>
                         <p style={{margin:"0 0 8px 0",fontWeight:700,fontSize:"13px",color:"var(--TextColor75)"}}>Procedimentos</p>
                         {itens.map((it, idx) => (
                             <div key={idx} style={{display:"grid",gridTemplateColumns:"2fr 1fr 80px 120px 36px",gap:"8px",marginBottom:"8px",alignItems:"center"}}>
-                                <input value={it.procedimento} onChange={e=>updateItem(idx,"procedimento",e.target.value)} placeholder="Procedimento" required style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
+                                <input value={it.procedimento} onChange={e=>updateItem(idx,"procedimento",e.target.value)} placeholder="Procedimento" aria-label={`Procedimento ${idx + 1}`} required style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
                                 <input value={it.dente} onChange={e=>updateItem(idx,"dente",e.target.value)} placeholder="Dente (ex: 36)" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                                <input type="number" min="1" value={it.quantidade} onChange={e=>updateItem(idx,"quantidade",e.target.value)} placeholder="Qtd" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
+                                <input type="number" min="1" step="1" inputMode="numeric" value={it.quantidade} onChange={e=>updateItem(idx,"quantidade",e.target.value)} placeholder="Qtd" aria-label={`Quantidade ${idx + 1} (número inteiro)`} title="Número inteiro" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
                                 <input type="number" min="0" step="0.01" value={it.valor_unitario} onChange={e=>updateItem(idx,"valor_unitario",e.target.value)} placeholder="R$ Valor" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
                                 <button type="button" aria-label="Remover item" onClick={()=>removeItem(idx)} style={{background:"var(--DangerBack)",color:"var(--DangerText)",border:"none",borderRadius:"var(--radius-sm)",width:"36px",height:"36px",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><X size={16} strokeWidth={2.5} /></button>
                             </div>

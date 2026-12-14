@@ -95,9 +95,11 @@ def tem_permissao(ctx, chave):
         return True
     permissoes = ctx.get("permissoes") or {}
     if chave in permissoes:
-        return bool(permissoes[chave])
+        # Só o booleano True libera. bool("false") é True em Python: um valor
+        # gravado como texto (ou número) nunca concede acesso.
+        return permissoes[chave] is True
     padrao = PERMISSOES_PADRAO.get(ctx.get("papel"), {})
-    return bool(padrao.get(chave, False))
+    return padrao.get(chave, False) is True
 
 
 def exigir_permissao(ctx, chave):

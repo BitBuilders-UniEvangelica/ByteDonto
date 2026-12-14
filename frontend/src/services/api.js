@@ -453,8 +453,9 @@ export function apiGetMovimentacoesEstoque(token, { itemId, tipo, limit } = {}) 
 export const apiGetResumoEstoque = (token, dias = 30) =>
     reqEstoque(token, `/resumo?dias=${dias}`, { erro: "Erro ao buscar o resumo do estoque" });
 
-export const apiGetFornecedores = (token) =>
-    reqEstoque(token, "/fornecedores", { erro: "Erro ao buscar fornecedores" });
+/* Por padrão só os ativos (usados nos campos de seleção); { todos: true } inclui os inativos. */
+export const apiGetFornecedores = (token, { todos = false } = {}) =>
+    reqEstoque(token, todos ? "/fornecedores?todos=1" : "/fornecedores", { erro: "Erro ao buscar fornecedores" });
 export const apiCriarFornecedor = (token, dados) =>
     reqEstoque(token, "/fornecedores", { method: "POST", body: dados, erro: "Erro ao salvar o fornecedor" });
 export const apiAtualizarFornecedor = (token, id, dados) =>
