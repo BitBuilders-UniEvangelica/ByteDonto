@@ -1,7 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
-import { apiCriarPaciente, apiAtualizarPaciente, apiGetPaciente } from "../../../services/api";
+import { apiCriarPaciente, apiAtualizarPaciente, apiGetPaciente, apiCpfDisponivel } from "../../../services/api";
 import { maskCPF, maskPhone, maskCEP, validarCPF, validarTelefone, validarEmail, hojeLocal, nascimentoMinimo, erroDataNascimento } from "../../../utils/formatters";
 import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
@@ -166,17 +166,43 @@ function RegisterPatient() {
         { id: "anamnese", titulo: "Anamnese Médica", validar: () => null },
     ];
 
+    // CPF já cadastrado nesta clínica? Consulta a API uma vez por CPF digitado
+    // (guarda a última resposta). Se a consulta falhar (rede), deixa seguir: o
+    // servidor barra de novo ao salvar.
+    const cpfVerificado = useRef({ cpf: null, disponivel: true });
+    const [verificandoCpf, setVerificandoCpf] = useState(false);
+    const cpfJaCadastrado = async () => {
+        const cpf = formData.cpf.replace(/\D/g, '');
+        if (cpfVerificado.current.cpf === cpf) return !cpfVerificado.current.disponivel;
+        setVerificandoCpf(true);
+        try {
+            const { disponivel } = await apiCpfDisponivel(token, cpf, isEditMode ? pacienteId : undefined);
+            cpfVerificado.current = { cpf, disponivel };
+            return !disponivel;
+        } catch {
+            return false;
+        } finally {
+            setVerificandoCpf(false);
+        }
+    };
+
     // Voltar é sempre livre. Para avançar, todas as abas anteriores ao destino
     // precisam estar válidas; se alguma falhar, para nela e avisa o que falta.
-    const irParaAba = (destino) => {
+    const falharNaAba = (i, campos, mensagem) => {
+        setActiveTab(ABAS[i].id);
+        // Espera a aba aparecer na tela para conseguir destacar os campos.
+        setTimeout(() => erroCampo(campos, mensagem, `Complete a etapa ${ABAS[i].titulo}`), 0);
+        return false;
+    };
+    const irParaAba = async (destino) => {
+        if (verificandoCpf) return false;
         const iDestino = ABAS.findIndex(a => a.id === destino);
         for (let i = 0; i < iDestino; i++) {
             const erro = ABAS[i].validar();
-            if (erro) {
-                setActiveTab(ABAS[i].id);
-                // Espera a aba aparecer na tela para conseguir destacar os campos.
-                setTimeout(() => erroCampo(erro.campos, erro.mensagem, `Complete a etapa ${ABAS[i].titulo}`), 0);
-                return false;
+            if (erro) return falharNaAba(i, erro.campos, erro.mensagem);
+            // Sair de "Dados & Contato" só com CPF que ninguém da clínica usa.
+            if (ABAS[i].id === "dados" && await cpfJaCadastrado()) {
+                return falharNaAba(i, ["cpf"], "Já existe um paciente com este CPF nesta clínica.");
             }
         }
         setActiveTab(destino);
@@ -187,7 +213,7 @@ function RegisterPatient() {
         e.preventDefault();
 
         // Revalida as abas anteriores (leva de volta à aba com problema).
-        if (!irParaAba("anamnese")) return;
+        if (!(await irParaAba("anamnese"))) return;
 
         // Em odonto, anamnese sem alergia/medicação/condição documentada bloqueia
         // anestesia. Backend rejeita; aqui pedimos antes de chegar lá pra dar mensagem clara.
@@ -256,7 +282,14 @@ function RegisterPatient() {
                 navigate(rota("patients"));
             }
         } catch (err) {
-            erroDoServidor(err.message, { cpf: /cpf/i, telefone_whatsapp: /telefone/i, email: /e-?mail/i, data_nascimento: /nascimento/i, nome: /nome/i }, "Não foi possível salvar");
+            // Os campos de identificação ficam na 1ª aba: volta para ela antes de
+            // destacar o campo (CPF repetido na clínica, telefone inválido...).
+            if (activeTab !== "dados" && /cpf|telefone|e-?mail|nascimento|nome/i.test(err.message || "")) {
+                setActiveTab("dados");
+                setTimeout(() => erroDoServidor(err.message, { cpf: /cpf/i, telefone_whatsapp: /telefone/i, email: /e-?mail/i, data_nascimento: /nascimento/i, nome: /nome/i }, "Não foi possível salvar"), 0);
+            } else {
+                erroDoServidor(err.message, { cpf: /cpf/i, telefone_whatsapp: /telefone/i, email: /e-?mail/i, data_nascimento: /nascimento/i, nome: /nome/i }, "Não foi possível salvar");
+            }
             console.error(err);
         } finally {
             setIsLoading(false);
@@ -394,7 +427,7 @@ function RegisterPatient() {
                                 </div>
 
                                 <div style={{ display: "flex", justifyContent: "flex-end", marginTop: '2rem' }}>
-                                    <button type="button" className="submit" onClick={() => irParaAba("endereco")}>Avançar para Endereço</button>
+                                    <button type="button" className="submit" disabled={verificandoCpf} onClick={() => irParaAba("endereco")}>{verificandoCpf ? "Verificando CPF..." : "Avançar para Endereço"}</button>
                                 </div>
                             </div>
                         )}

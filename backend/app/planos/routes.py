@@ -28,7 +28,7 @@ def listar_planos():
 
         planos = (
             supabase.table("planos_tratamento")
-            .select("*, dentista:usuarios(nome)")
+            .select("*, dentista:usuarios!dentista_id(nome)")
             .eq("clinica_id", clinica_id)
             .eq("paciente_id", paciente_id)
             .execute()

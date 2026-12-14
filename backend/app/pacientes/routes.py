@@ -83,6 +83,33 @@ def _validar_anamnese(anamnese, exigir_obrigatorios=False):
     return anamnese
 
 
+MSG_CPF_DUPLICADO = "Já existe um paciente com este CPF nesta clínica."
+# Índice único (clinica_id, CPF) — migrations/0007. Barra também dois cadastros
+# simultâneos que passariam juntos pela checagem abaixo.
+INDICE_CPF_UNICO = "pacientes_cpf_unico_por_clinica"
+
+
+def _cpf_em_uso(clinica_id, cpf, ignorar_id=None):
+    """True se outro paciente DA MESMA clínica já tem este CPF (só dígitos)."""
+    if not cpf:
+        return False
+    query = (
+        supabase.table("pacientes").select("id")
+        .eq("clinica_id", clinica_id).eq("cpf", cpf)
+    )
+    if ignorar_id:
+        query = query.neq("id", ignorar_id)
+    return bool(query.limit(1).execute().data)
+
+
+def _violou_cpf_unico(e):
+    return INDICE_CPF_UNICO in str(getattr(e, "message", "") or e)
+
+
+def _resposta_cpf_duplicado():
+    return jsonify({"error": MSG_CPF_DUPLICADO, "codigo": "cpf_duplicado"}), 409
+
+
 def _termos_busca(texto):
     """Normaliza o ?busca= para o filtro do banco.
 
@@ -171,6 +198,34 @@ def listar_pacientes():
         return tratar_erro(e)
 
 
+@pacientes_bp.route("/cpf-disponivel", methods=["GET"])
+def cpf_disponivel():
+    """?cpf=<cpf>[&ignorar=<paciente_id>] -> {"disponivel": bool}.
+
+    Usado pelo formulário de cadastro/edição para barrar CPF repetido já ao sair
+    da 1ª etapa. Responde só sim/não (não diz de quem é o cadastro) e só para
+    quem pode cadastrar pacientes. Sem cache: precisa refletir o último cadastro."""
+    token = get_token(request)
+    if not token:
+        return jsonify({"error": "Não autorizado"}), 401
+
+    try:
+        ctx = get_contexto(token)
+        exigir_permissao(ctx, "editar_pacientes")
+        clinica_id = ctx["clinica_id"]
+        if not clinica_id:
+            return jsonify({"error": "Perfil sem clínica vinculada. Contate o proprietário."}), 403
+        try:
+            cpf = validar_cpf(request.args.get("cpf"))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        ignorar = request.args.get("ignorar") or None
+        em_uso = _cpf_em_uso(clinica_id, cpf, ignorar_id=ignorar)
+        return jsonify({"disponivel": not em_uso, **({"error": MSG_CPF_DUPLICADO} if em_uso else {})}), 200
+    except Exception as e:
+        return tratar_erro(e)
+
+
 @pacientes_bp.route("/opcoes", methods=["GET"])
 def opcoes_pacientes():
     """Lista curta para campos de seleção (agendar consulta, lançamento, saída de estoque).
@@ -249,6 +304,9 @@ def criar_paciente():
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
 
+        if _cpf_em_uso(clinica_id, cpf):
+            return _resposta_cpf_duplicado()
+
         novo = {
             "clinica_id": clinica_id,
             "nome": data.get("nome"),
@@ -263,7 +321,12 @@ def criar_paciente():
             "updated_by": user_id,
         }
 
-        result = supabase.table("pacientes").insert(novo).execute()
+        try:
+            result = supabase.table("pacientes").insert(novo).execute()
+        except Exception as e:
+            if _violou_cpf_unico(e):
+                return _resposta_cpf_duplicado()
+            raise
         criado = result.data[0]
 
         registrar_alteracao(
@@ -334,6 +397,9 @@ def atualizar_paciente(paciente_id):
         if not (atual and atual.data):
             return jsonify({"error": "Paciente não encontrado"}), 404
 
+        if "cpf" in payload and _cpf_em_uso(clinica_id, payload["cpf"], ignorar_id=paciente_id):
+            return _resposta_cpf_duplicado()
+
         # A anamnese é um documento só, editado por mais de uma pessoa (recepção no
         # cadastro, dentista no prontuário). O PUT mescla as chaves enviadas com as
         # gravadas: quem edita parte da ficha não apaga o que o outro registrou.
@@ -344,13 +410,18 @@ def atualizar_paciente(paciente_id):
         payload["updated_by"] = user_id
         payload["updated_at"] = datetime.now(timezone.utc).isoformat()
 
-        result = (
-            supabase.table("pacientes")
-            .update(payload)
-            .eq("id", paciente_id)
-            .eq("clinica_id", clinica_id)
-            .execute()
-        )
+        try:
+            result = (
+                supabase.table("pacientes")
+                .update(payload)
+                .eq("id", paciente_id)
+                .eq("clinica_id", clinica_id)
+                .execute()
+            )
+        except Exception as e:
+            if _violou_cpf_unico(e):
+                return _resposta_cpf_duplicado()
+            raise
         atualizado = result.data[0]
 
         registrar_alteracao(

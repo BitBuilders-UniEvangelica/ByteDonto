@@ -104,6 +104,16 @@ export async function apiAtualizarPaciente(token, pacienteId, pacienteData) {
     return data;
 }
 
+/* CPF livre na clínica ativa? (ignorar = id do próprio paciente, na edição) */
+export async function apiCpfDisponivel(token, cpf, ignorar) {
+    const res = await fetch(`${API_URL}/api/pacientes/cpf-disponivel${qs({ cpf, ignorar })}`, {
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Erro ao verificar o CPF");
+    return data;
+}
+
 /* --- CONSULTAS --- */
 /* filtros opcionais: { paciente_id, data_inicio, data_fim } (datas AAAA-MM-DD).
    Sem page/per_page a resposta continua sendo uma lista. */

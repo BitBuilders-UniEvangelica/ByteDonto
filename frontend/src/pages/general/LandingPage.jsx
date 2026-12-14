@@ -27,7 +27,6 @@ function LandingPage() {
 
                     <div className="cta-container">
                         <Button text={"Vamos Começar"} url="/cadastro" />
-                        <button className="secondary-button data-mono">VER FUNCIONALIDADES</button>
                     </div>
                 </div>
                 
