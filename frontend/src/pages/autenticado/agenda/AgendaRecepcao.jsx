@@ -14,6 +14,7 @@ import { X, Check, Plus, CalendarPlus, UserPlus, Search, CalendarDays, UserCheck
 import { useFeedback } from "../../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
 import MenuAcoes from "../../../components/menu/MenuAcoes";
+import BuscaRapidaPaciente from "../../../components/busca/BuscaRapidaPaciente";
 import SeletorAbas from "../../../components/abas/SeletorAbas";
 import { useMedia } from "../../../hooks/useMedia";
 
@@ -123,9 +124,6 @@ function ReceptionDashboard() {
     const [searchName, setSearchName] = useState("");
     const [selectedPatient, setSelectedPatient] = useState(null);
 
-    // Busca rápida
-    const [quickSearch, setQuickSearch] = useState("");
-
     // Ações de status na agenda
     const [carregando, setCarregando] = useState(true);
     const [erroCarregar, setErroCarregar] = useState(false);
@@ -224,9 +222,7 @@ function ReceptionDashboard() {
 
     // Autocomplete: a busca (nome, CPF ou telefone) é feita no servidor.
     const sugestoesAgendamento = useBuscaPacientes(token, selectedPatient ? "" : searchName);
-    const sugestoesRapidas = useBuscaPacientes(token, quickSearch);
     const filteredPatients = searchName.length > 1 && !selectedPatient ? sugestoesAgendamento : [];
-    const filteredQuick = quickSearch.length > 1 ? sugestoesRapidas : [];
 
     function abrirModal() {
         setAgForm(FORM_INICIAL);
@@ -234,6 +230,12 @@ function ReceptionDashboard() {
         setSelectedPatient(null);
         setAgSucesso(false);
         setShowAgendamento(true);
+    }
+
+    // Atalho da busca rápida: abre o agendamento já com o paciente escolhido.
+    function abrirModalCom(paciente) {
+        abrirModal();
+        setSelectedPatient(paciente);
     }
 
     async function handleAgendar(e) {
@@ -418,27 +420,8 @@ function ReceptionDashboard() {
                 )}
 
                 {/* BUSCA RÁPIDA */}
-                <div className="camp-clinic camp-register" style={{ marginBottom: "2rem", padding: "1.5rem 2.5rem" }}>
-                    <div className="quick-search-row">
-                        <div className="field" style={{ flex: 1, margin: 0, position: 'relative' }}>
-                            <label style={{ color: 'var(--PrimaryColorsTheme)' }}>Busca Rápida de Paciente</label>
-                            <input type="text" placeholder="Digite o nome, CPF ou Telefone..." style={{ margin: 0, width: '100%', maxWidth: 'none' }}
-                                value={quickSearch} onChange={e => setQuickSearch(e.target.value)} />
-                            <Search size={16} strokeWidth={2} style={{ position: 'absolute', right: '14px', bottom: '14px', color: 'var(--TextColor75)', pointerEvents: 'none' }} />
-                            {filteredQuick.length > 0 && (
-                                <ul style={{ position: 'absolute', top: '100%', left: 0, width: '100%', background: 'white', border: '1px solid var(--LineColor)', borderRadius: '12px', listStyle: 'none', padding: '0.5rem', margin: '4px 0 0 0', boxShadow: '0 10px 25px rgba(0,0,0,0.15)', zIndex: 10 }}>
-                                    {filteredQuick.map(p => (
-                                        <li key={p.id} onClick={() => setQuickSearch(p.nome)}
-                                            style={{ padding: '12px', borderRadius: '8px', cursor: 'pointer', borderBottom: '1px solid var(--LineColor)' }}>
-                                            <p style={{ fontWeight: 700, margin: 0, color: 'var(--PrimaryColorsTheme)' }}>{p.nome}</p>
-                                            <span style={{ fontSize: '12px', color: 'var(--TextColor75)' }}>CPF: {formatCPF(p.cpf)}</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </div>
-                        <Link to={rota("patients")} className="submit" style={{ padding: '16px 32px', textAlign: 'center' }}>Acessar Ficha</Link>
-                    </div>
+                <div className="camp-clinic camp-register" style={{ marginBottom: "2rem", padding: "1.5rem 2rem", position: "relative", zIndex: 2 }}>
+                    <BuscaRapidaPaciente token={token} onAgendar={abrirModalCom} />
                 </div>
 
                 {/* SELETOR AGENDA | ESPERA */}

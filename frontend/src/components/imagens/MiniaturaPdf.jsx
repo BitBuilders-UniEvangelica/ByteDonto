@@ -54,8 +54,13 @@ export default function MiniaturaPdf({ url, titulo }) {
 
         return () => {
             cancelado = true;
-            tarefa?.destroy();
-            documento?.destroy();
+            // No pdfjs-dist 6 quem libera o documento é a tarefa de carregamento
+            // (o documento não tem mais destroy()). Uma falha aqui não pode
+            // derrubar a tela: ela roda quando a aba é trocada.
+            try {
+                const liberar = tarefa?.destroy?.() ?? documento?.destroy?.();
+                liberar?.catch?.(() => {});
+            } catch { /* nada a liberar */ }
         };
     }, [url]);
 

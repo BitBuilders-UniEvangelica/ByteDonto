@@ -1,0 +1,78 @@
+/* Itens do plano de tratamento (modal "Novo Plano de Tratamento") */
+.plano-itens {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 1rem;
+}
+.plano-item {
+    display: grid;
+    grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr) 80px minmax(0, 1.2fr) 40px;
+    gap: 8px;
+    align-items: center;
+}
+.plano-item-cabecalho span {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--TextColor75);
+}
+.plano-item input {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--LineColor);
+    border-radius: 10px;
+    font: inherit;
+    font-size: 14px;
+    background: var(--ThemeColor);
+}
+.plano-item input:focus {
+    outline: none;
+    border-color: var(--PrimaryColors);
+    box-shadow: 0 0 0 3px rgba(14, 116, 144, 0.15);
+}
+.plano-item input[aria-invalid="true"] {
+    border-color: var(--DangerText);
+}
+.plano-item-remover {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    min-height: 0;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    background: var(--DangerBack);
+    color: var(--DangerText);
+}
+.plano-item-adicionar {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    padding: 8px 14px;
+    min-height: 0;
+    border: 1px dashed var(--PrimaryColorsTheme);
+    border-radius: 10px;
+    background: none;
+    color: var(--PrimaryColorsTheme);
+    font-size: 13px;
+}
+.plano-item-adicionar:hover {
+    background: var(--PrimaryColorsBack);
+}
+
+@media (max-width: 768px) {
+    /* No celular cada item vira um bloco: procedimento em cima, o resto embaixo. */
+    .plano-item-cabecalho { display: none; }
+    .plano-item {
+        grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr) 40px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--LineColor);
+    }
+    .plano-item > input:first-child { grid-column: 1 / -1; }
+}

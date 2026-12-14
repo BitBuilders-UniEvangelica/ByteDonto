@@ -218,13 +218,6 @@ ul.tabs-bar li.select {
     max-width: 400px;
 }
 
-/* BUSCA RÁPIDA (recepção): input e botão lado a lado no desktop */
-.quick-search-row {
-    display: flex;
-    gap: 1rem;
-    align-items: flex-end;
-}
-
 /* GRADES DAS TABELAS (colunas definidas aqui para poder mudar no celular) */
 .table-header.grid-team,
 .table-row.grid-team { grid-template-columns: 2fr 1fr 1fr 1fr 80px; }
@@ -248,11 +241,6 @@ ul.tabs-bar li.select {
 
     .search-input.search-input-short {
         max-width: none;
-    }
-
-    .quick-search-row {
-        flex-direction: column;
-        align-items: stretch;
     }
 
     /* Tabelas enxutas: cabem na tela, sem rolagem lateral */
@@ -294,8 +282,38 @@ button, input, select, textarea {
 /* ---- FINANCEIRO ---- */
 .fin-metricas {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1rem;
+}
+.fin-metrica {
+    min-width: 0;
+    padding: 22px;
+    background: var(--ThemeColor);
+    border: 1px solid var(--LineColor);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+}
+.fin-metrica-rotulo {
+    margin: 0 0 0.25rem 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--TextColor75);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.fin-metrica-rotulo span,
+.fin-metrica-valor span {
+    font: inherit;
+    color: inherit;
+}
+.fin-metrica-valor {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 800;
+    font-family: var(--font-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .fin-graficos {
     display: flex;
@@ -347,8 +365,21 @@ button, input, select, textarea {
         display: block;
     }
 
+    /* Os 3 cards numa linha só, compactos (mesmo padrão do estoque). */
     .fin-metricas {
-        grid-template-columns: 1fr;
+        gap: 0.5rem;
+    }
+    .fin-metrica {
+        padding: 12px 10px;
+    }
+    .fin-metrica-rotulo {
+        font-size: 11px;
+        letter-spacing: 0;
+        text-transform: none;
+        line-height: 1.25;
+    }
+    .fin-metrica-valor {
+        font-size: 15px;
     }
     .fin-graficos {
         flex-direction: column;

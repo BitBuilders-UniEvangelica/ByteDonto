@@ -3,8 +3,6 @@ import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import {
     apiGetPaciente,
-    apiGetFinanceiro,
-    apiCriarLancamento,
     apiGetConsultas,
 } from "../../../services/api";
 import Section from "../../../components/section/SectionAuth";
@@ -12,14 +10,14 @@ import SideBar from "../../../components/bar/SideBar";
 import { useReceptionSidebar } from "../../../hooks/useSidebar";
 import { useRotas } from "../../../hooks/useRotas";
 import { usePermissao } from "../../../hooks/usePermissao";
+import FinanceiroPaciente from "../../../components/financeiro/FinanceiroPaciente";
 import GaleriaImagens from "../../../components/imagens/GaleriaImagens";
 import TermoConsentimento from "../../../components/consentimento/TermoConsentimento";
 import { UserRound, AlertTriangle, Pencil, Stethoscope } from "lucide-react";
-import { useFeedback } from "../../../hooks/useFeedback";
 import { BlocoCarregando, EstadoErro } from "../../../components/feedback/Feedback";
 import "../../../styles/clinic.css";
 import "../../../styles/Forms.css";
-import { formatCPF, formatPhone, formatDate, idadeLabel, formatCurrency } from "../../../utils/formatters";
+import { formatCPF, formatPhone, formatDate, idadeLabel } from "../../../utils/formatters";
 
 export default function ViewPatient() {
     const { token } = useAuth();
@@ -30,22 +28,12 @@ export default function ViewPatient() {
     const [loading, setLoading] = useState(true);
     const [activeTab, setActiveTab] = useState("historico");
 
-    // Financeiro
-    const [lancamentos, setLancamentos] = useState([]);
-    const [financeiroLoading, setFinanceiroLoading] = useState(false);
-    const [procedimento, setProcedimento] = useState("");
-    const [valorCobranca, setValorCobranca] = useState("");
-    const [formaPagamento, setFormaPagamento] = useState("Pix");
-    const [statusPagamento, setStatusPagamento] = useState("Pago");
-    const [salvandoCobranca, setSalvandoCobranca] = useState(false);
-
     // Histórico — timeline de atendimentos
     const [atendimentos, setAtendimentos] = useState([]);
 
     // Menu da recepção
     const opc_bar = useReceptionSidebar("patients");
     const { estilo, rota } = useRotas();
-    const { toast, erroCampo, erroDoServidor } = useFeedback();
     const navigate = useNavigate();
 
     // Acesso ao prontuário clínico (odontograma, plano de tratamento).
@@ -74,23 +62,6 @@ export default function ViewPatient() {
         fetchPaciente();
     }, [pacienteId, token]);
 
-    const carregarFinanceiro = async () => {
-        if (!pacienteId) return;
-        setFinanceiroLoading(true);
-        try {
-            // Só os lançamentos deste paciente (filtrados no servidor).
-            const data = await apiGetFinanceiro(token, { pacienteId });
-            const lista = Array.isArray(data) ? data : [];
-            setLancamentos(
-                lista.filter(l => String(l.paciente_id) === String(pacienteId))
-            );
-        } catch (error) {
-            console.error("Erro ao buscar financeiro", error);
-        } finally {
-            setFinanceiroLoading(false);
-        }
-    };
-
     const carregarAtendimentos = async () => {
         if (!pacienteId) return;
         try {
@@ -109,39 +80,9 @@ export default function ViewPatient() {
     // Carrega dados conforme a aba ativa
     useEffect(() => {
         if (!pacienteId) return;
-        if (activeTab === "financeiro" && podeVerFinanceiro) carregarFinanceiro();
         if (activeTab === "historico") carregarAtendimentos();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [activeTab, pacienteId, token]);
-
-    const handleSalvarCobranca = async () => {
-        const valor = Number(String(valorCobranca).replace(",", "."));
-        if (!valor || valor <= 0) {
-            erroCampo("cob-valor", "Informe um valor válido maior que zero.");
-            return;
-        }
-        setSalvandoCobranca(true);
-        try {
-            await apiCriarLancamento(token, {
-                paciente_id: pacienteId,
-                valor,
-                forma_pagamento: formaPagamento,
-                status_pagamento: statusPagamento,
-                descricao: procedimento || undefined,
-            });
-            setProcedimento("");
-            setValorCobranca("");
-            setFormaPagamento("Pix");
-            setStatusPagamento("Pago");
-            await carregarFinanceiro();
-            toast({ tipo: "sucesso", titulo: "Cobrança registrada", mensagem: `R$ ${valor.toFixed(2).replace(".", ",")} · ${statusPagamento}` });
-        } catch (error) {
-            console.error("Erro ao salvar cobrança", error);
-            erroDoServidor(error.message || "Não foi possível salvar a cobrança.", { "cob-valor": /valor/i }, "Não foi possível salvar a cobrança");
-        } finally {
-            setSalvandoCobranca(false);
-        }
-    };
 
     if (loading) {
         return (
@@ -366,94 +307,8 @@ export default function ViewPatient() {
 
                 {/* ABA 4: FINANCEIRO (Feita pela recepção) */}
                 {activeTab === "financeiro" && podeVerFinanceiro && (
-                    <div className="forms-section" style={{animation: 'fadeIn 0.3s'}}>
-                        <div className="pv-grid pv-grid-financeiro">
-                            <div>
-                                <h3 style={{color: 'var(--PrimaryColorsTheme)', margin: '0 0 1.5rem 0'}}>Lançar Novo Faturamento</h3>
-                                <div style={{background: 'var(--PrimaryColorsBack)', padding: '1.5rem', borderRadius: '16px', border: '1px solid var(--LineColor)'}}>
-                                    <div className="field" style={{marginBottom: '1rem'}}>
-                                        <label>Procedimento Vinculado</label>
-                                        <input
-                                            type="text"
-                                            placeholder="Ex: Limpeza (Realizada por Dr. Lucas) hoje..."
-                                            style={{width: '100%'}}
-                                            value={procedimento}
-                                            onChange={(e) => setProcedimento(e.target.value)}
-                                        />
-                                    </div>
-                                    <div className="flex-inpus">
-                                        <div className="field" style={{margin: 0}}>
-                                            <label htmlFor="cob-valor">Valor Cobrado (R$)</label>
-                                            <input
-                                                id="cob-valor"
-                                                type="number"
-                                                placeholder="Ex: 350,00"
-                                                style={{width: '100%'}}
-                                                value={valorCobranca}
-                                                onChange={(e) => setValorCobranca(e.target.value)}
-                                            />
-                                        </div>
-                                        <div className="field" style={{margin: 0}}>
-                                            <label>Forma de Pagamento</label>
-                                            <select
-                                                style={{width: '100%'}}
-                                                value={formaPagamento}
-                                                onChange={(e) => setFormaPagamento(e.target.value)}
-                                            >
-                                                <option value="Pix">Pix</option>
-                                                <option value="Cartão Crédito">Cartão de Crédito</option>
-                                                <option value="Cartão Débito">Cartão de Débito</option>
-                                                <option value="Dinheiro">Dinheiro</option>
-                                                <option value="Convênio">Convênio</option>
-                                            </select>
-                                        </div>
-                                        <div className="field" style={{margin: 0}}>
-                                            <label>Status</label>
-                                            <select
-                                                style={{width: '100%'}}
-                                                value={statusPagamento}
-                                                onChange={(e) => setStatusPagamento(e.target.value)}
-                                            >
-                                                <option value="Pago">Pago</option>
-                                                <option value="Pendente">A Receber (Fiado)</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                    <button
-                                        className="submit"
-                                        style={{marginTop: '1.5rem', width: '100%', opacity: salvandoCobranca ? 0.7 : 1}}
-                                        onClick={handleSalvarCobranca}
-                                        disabled={salvandoCobranca}
-                                    >
-                                        {salvandoCobranca ? "Salvando..." : "Salvar Cobrança e Atribuir ao Dr."}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div>
-                                <h3 style={{color: 'var(--TextColor)', margin: '0 0 1.5rem 0'}}>Extrato do Paciente</h3>
-                                {financeiroLoading ? (
-                                    <BlocoCarregando texto="Carregando extrato..." />
-                                ) : lancamentos.length === 0 ? (
-                                    <p style={{color: 'var(--TextColor75)'}}>Nenhum lançamento financeiro para este paciente.</p>
-                                ) : (
-                                    lancamentos.map((l) => {
-                                        const pago = l.status_pagamento === "Pago";
-                                        return (
-                                            <div key={l.id} style={{borderLeft: `4px solid ${pago ? 'var(--SuccessText)' : 'var(--WarningText)'}`, paddingLeft: '1rem', marginBottom: '1rem'}}>
-                                                <p style={{margin: '0 0 4px 0', fontWeight: 700}}>
-                                                    {formatCurrency(l.valor)} - {l.status_pagamento || "Pendente"}
-                                                    {l.forma_pagamento ? ` via ${l.forma_pagamento}` : ""}
-                                                </p>
-                                                <p style={{margin: 0, color: 'var(--TextColor75)', fontSize: '13px'}}>
-                                                    {l.descricao || "Lançamento"} {l.created_at ? `(${formatDate(l.created_at)})` : ""}
-                                                </p>
-                                            </div>
-                                        );
-                                    })
-                                )}
-                            </div>
-                        </div>
+                    <div className="forms-section">
+                        <FinanceiroPaciente pacienteId={pacienteId} token={token} />
                     </div>
                 )}
             </main>

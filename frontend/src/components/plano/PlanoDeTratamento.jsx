@@ -1,8 +1,11 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { apiGetPlanos, apiCriarPlano, apiAtualizarPlanoItem } from "../../services/api";
 import { Plus, X } from "lucide-react";
 import { useFeedback } from "../../hooks/useFeedback";
 import { BlocoCarregando } from "../feedback/Feedback";
+import ModalEstoque from "../estoque/ModalEstoque";
+import "../../styles/Estoque.css";
+import "../../styles/PlanoTratamento.css";
 
 const STATUS_PLANO = { "Orcamento": "#B45309", "Aprovado": "#0E7490", "Em Andamento": "#8B5CF6", "Concluido": "#15803D", "Cancelado": "#B91C1C" };
 const STATUS_ITEM  = { "Pendente": "#B45309", "Concluido": "#15803D", "Cancelado": "#B91C1C" };
@@ -19,8 +22,7 @@ export default function PlanoDeTratamento({ pacienteId, token, itemInicial, onCo
     const [observacoes, setObservacoes] = useState("");
     const [itens, setItens] = useState([{ ...ITEM_VAZIO }]);
     const [salvando, setSalvando] = useState(false);
-    const { toast, erroDoServidor } = useFeedback();
-    const formRef = useRef(null);
+    const { toast, erroCampo, erroDoServidor } = useFeedback();
 
     useEffect(() => {
         if (!pacienteId) { setLoading(false); return; }
@@ -53,7 +55,6 @@ export default function PlanoDeTratamento({ pacienteId, token, itemInicial, onCo
             setMostrarForm(true);
             setItens([novoItem]);
         }
-        setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
         onConsumirItemInicial && onConsumirItemInicial();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [itemInicial]);
@@ -64,14 +65,22 @@ export default function PlanoDeTratamento({ pacienteId, token, itemInicial, onCo
     function removeItem(idx) { setItens(p => p.filter((_,i) => i !== idx)); }
     function updateItem(idx, field, val) { setItens(p => p.map((it, i) => i===idx ? {...it, [field]: val} : it)); }
 
-    async function handleCriar(e) {
-        e.preventDefault();
+    function fecharForm() {
+        setMostrarForm(false);
+        setTitulo("Plano de Tratamento"); setObservacoes(""); setItens([{ ...ITEM_VAZIO }]);
+    }
+
+    async function handleCriar() {
+        if (!titulo.trim()) { erroCampo("plano-titulo", "Dê um título ao plano."); return; }
+        const semProc = itens.findIndex(it => !String(it.procedimento).trim());
+        if (semProc >= 0) { erroCampo(`plano-proc-${semProc}`, "Informe o procedimento de cada item."); return; }
+        const qtdRuim = itens.findIndex(it => !Number.isInteger(Number(it.quantidade)) || Number(it.quantidade) < 1);
+        if (qtdRuim >= 0) { erroCampo(`plano-qtd-${qtdRuim}`, "A quantidade deve ser um número inteiro maior que zero."); return; }
         setSalvando(true);
         try {
             const novo = await apiCriarPlano(token, { paciente_id: pacienteId, titulo, observacoes, itens });
             setPlanos(p => [novo, ...p]);
-            setMostrarForm(false);
-            setTitulo("Plano de Tratamento"); setObservacoes(""); setItens([{ ...ITEM_VAZIO }]);
+            fecharForm();
             toast({ tipo: "sucesso", titulo: "Plano de tratamento criado", mensagem: titulo });
         } catch(e) { erroDoServidor(e.message, {}, "Não foi possível criar o plano"); }
         finally { setSalvando(false); }
@@ -93,42 +102,59 @@ export default function PlanoDeTratamento({ pacienteId, token, itemInicial, onCo
     return (
         <div style={{display:"flex",flexDirection:"column",gap:"1.5rem"}}>
             <div style={{display:"flex",justifyContent:"flex-end"}}>
-                <button onClick={() => setMostrarForm(v=>!v)} style={{display:"flex",alignItems:"center",gap:"6px",padding:"10px 20px",background:mostrarForm?"transparent":"var(--PrimaryColorsTheme)",color:mostrarForm?"var(--TextColor75)":"white",border:mostrarForm?"1px solid var(--LineColor)":"none",borderRadius:"var(--radius-md)",fontWeight:700,fontSize:"14px",cursor:"pointer"}}>
-                    {mostrarForm ? <><X size={16} strokeWidth={2.5} /> Cancelar</> : <><Plus size={16} strokeWidth={2.5} /> Novo Plano de Tratamento</>}
+                <button onClick={() => setMostrarForm(true)} style={{display:"flex",alignItems:"center",gap:"6px",padding:"10px 20px",background:"var(--PrimaryColorsTheme)",color:"white",border:"none",borderRadius:"var(--radius-md)",fontWeight:700,fontSize:"14px",cursor:"pointer"}}>
+                    <Plus size={16} strokeWidth={2.5} /> Novo Plano de Tratamento
                 </button>
             </div>
 
             {mostrarForm && (
-                <form ref={formRef} onSubmit={handleCriar} style={{background:"var(--ThemeColor)",border:"1px solid var(--LineColor)",borderRadius:"var(--radius-lg)",padding:"1.5rem",display:"flex",flexDirection:"column",gap:"1rem"}}>
-                    <h4 style={{margin:0,color:"var(--PrimaryColorsTheme)"}}>Novo Plano / Orçamento</h4>
+                <ModalEstoque
+                    titulo="Novo Plano de Tratamento"
+                    subtitulo="Monte o orçamento com os procedimentos do paciente."
+                    onCancelar={fecharForm}
+                    onSalvar={handleCriar}
+                    textoSalvar="Salvar Plano"
+                    salvando={salvando}
+                    largura={820}
+                >
+                    <div className="est-form-grid">
+                        <div className="field inteiro">
+                            <label htmlFor="plano-titulo">Título do plano *</label>
+                            <input id="plano-titulo" value={titulo} onChange={e=>setTitulo(e.target.value)} placeholder="Ex.: Reabilitação superior" />
+                        </div>
+                        <div className="field inteiro">
+                            <label htmlFor="plano-obs">Observações</label>
+                            <textarea id="plano-obs" value={observacoes} onChange={e=>setObservacoes(e.target.value)} rows={2} placeholder="Observações gerais..." style={{resize:"vertical"}} />
+                        </div>
+                    </div>
 
-                    <input value={titulo} onChange={e=>setTitulo(e.target.value)} placeholder="Título do plano" aria-label="Título do plano" required style={{padding:"10px 12px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"14px"}} />
-                    <textarea value={observacoes} onChange={e=>setObservacoes(e.target.value)} rows={2} placeholder="Observações gerais..." style={{padding:"10px 12px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"14px",fontFamily:"inherit",resize:"vertical"}} />
-
-                    <div>
-                        <p style={{margin:"0 0 8px 0",fontWeight:700,fontSize:"13px",color:"var(--TextColor75)"}}>Procedimentos</p>
+                    <div className="plano-itens">
+                        <div className="plano-item plano-item-cabecalho" aria-hidden="true">
+                            <span>Procedimento *</span><span>Dente</span><span>Qtd</span><span>Valor unit. (R$)</span><span />
+                        </div>
                         {itens.map((it, idx) => (
-                            <div key={idx} style={{display:"grid",gridTemplateColumns:"2fr 1fr 80px 120px 36px",gap:"8px",marginBottom:"8px",alignItems:"center"}}>
-                                <input value={it.procedimento} onChange={e=>updateItem(idx,"procedimento",e.target.value)} placeholder="Procedimento" aria-label={`Procedimento ${idx + 1}`} required style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                                <input value={it.dente} onChange={e=>updateItem(idx,"dente",e.target.value)} placeholder="Dente (ex: 36)" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                                <input type="number" min="1" step="1" inputMode="numeric" value={it.quantidade} onChange={e=>updateItem(idx,"quantidade",e.target.value)} placeholder="Qtd" aria-label={`Quantidade ${idx + 1} (número inteiro)`} title="Número inteiro" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                                <input type="number" min="0" step="0.01" value={it.valor_unitario} onChange={e=>updateItem(idx,"valor_unitario",e.target.value)} placeholder="R$ Valor" style={{padding:"8px 10px",borderRadius:"var(--radius-sm)",border:"1px solid var(--LineColor)",fontSize:"13px"}} />
-                                <button type="button" aria-label="Remover item" onClick={()=>removeItem(idx)} style={{background:"var(--DangerBack)",color:"var(--DangerText)",border:"none",borderRadius:"var(--radius-sm)",width:"36px",height:"36px",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center"}}><X size={16} strokeWidth={2.5} /></button>
+                            <div key={idx} className="plano-item">
+                                <input id={`plano-proc-${idx}`} value={it.procedimento} onChange={e=>updateItem(idx,"procedimento",e.target.value)} placeholder="Procedimento" aria-label={`Procedimento ${idx + 1}`} />
+                                <input value={it.dente} onChange={e=>updateItem(idx,"dente",e.target.value)} placeholder="Ex.: 36" aria-label={`Dente ${idx + 1}`} />
+                                <input id={`plano-qtd-${idx}`} type="number" min="1" step="1" inputMode="numeric" value={it.quantidade} onChange={e=>updateItem(idx,"quantidade",e.target.value)} placeholder="1" aria-label={`Quantidade ${idx + 1} (número inteiro)`} title="Número inteiro" />
+                                <input type="number" min="0" step="0.01" value={it.valor_unitario} onChange={e=>updateItem(idx,"valor_unitario",e.target.value)} placeholder="0,00" aria-label={`Valor unitário ${idx + 1}`} />
+                                <button type="button" className="plano-item-remover" aria-label={`Remover item ${idx + 1}`} title="Remover item"
+                                    onClick={()=>removeItem(idx)} disabled={itens.length === 1}>
+                                    <X size={16} strokeWidth={2.5} />
+                                </button>
                             </div>
                         ))}
-                        <button type="button" onClick={addItem} style={{display:"flex",alignItems:"center",gap:"6px",fontSize:"13px",color:"var(--PrimaryColorsTheme)",background:"none",border:"1px dashed var(--PrimaryColorsTheme)",borderRadius:"var(--radius-sm)",padding:"8px 14px",cursor:"pointer",fontWeight:600}}><Plus size={16} strokeWidth={2.5} /> Adicionar item</button>
+                        <button type="button" className="plano-item-adicionar" onClick={addItem}><Plus size={16} strokeWidth={2.5} /> Adicionar procedimento</button>
                     </div>
 
-                    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",paddingTop:"0.5rem",borderTop:"1px solid var(--LineColor)"}}>
-                        <p style={{margin:0,fontWeight:700,fontSize:"16px"}}>Total: <span style={{color:"var(--PrimaryColorsTheme)"}}>{formatCurrency(totalOrcamento)}</span></p>
-                        <button type="submit" disabled={salvando} style={{padding:"10px 24px",background:"var(--PrimaryColorsTheme)",color:"white",border:"none",borderRadius:"var(--radius-sm)",fontWeight:700,opacity:salvando?0.7:1,cursor:salvando?"not-allowed":"pointer"}}>
-                            {salvando ? "Salvando..." : "Salvar Plano"}
-                        </button>
+                    <div className="est-total">
+                        <span>Total do orçamento</span>
+                        <strong>{formatCurrency(totalOrcamento)}</strong>
                     </div>
-                </form>
+                </ModalEstoque>
             )}
 
-            {planos.length === 0 && !mostrarForm && <p style={{fontSize:"14px",color:"var(--TextColor75)",fontStyle:"italic"}}>Nenhum plano de tratamento cadastrado.</p>}
+            {planos.length === 0 && <p style={{fontSize:"14px",color:"var(--TextColor75)",fontStyle:"italic"}}>Nenhum plano de tratamento cadastrado.</p>}
 
             {planos.map(plano => {
                 const concluidos = plano.itens?.filter(i=>i.status==="Concluido").length || 0;

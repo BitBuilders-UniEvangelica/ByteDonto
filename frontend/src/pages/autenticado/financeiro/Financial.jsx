@@ -15,12 +15,16 @@ import SideBar from "../../../components/bar/SideBar";
 import { useSidebar } from "../../../hooks/useSidebar";
 import { useRotas } from "../../../hooks/useRotas";
 import { formatCurrency, formatDate, hojeLocal } from "../../../utils/formatters";
-import { FilePlus, AlertTriangle } from "lucide-react";
+import { FilePlus, AlertTriangle, CircleCheckBig, Ban, TrendingUp, TrendingDown, ChartColumn, Receipt } from "lucide-react";
+import SeletorAbas from "../../../components/abas/SeletorAbas";
+import { useMedia } from "../../../hooks/useMedia";
+import MenuAcoes from "../../../components/menu/MenuAcoes";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
 import Paginacao from "../../../components/paginacao/Paginacao";
 import "../../../styles/clinic.css";
 import "../../../styles/Forms.css";
+import "../../../styles/GraficoReceita.css";
 
 const FORMAS_PAGAMENTO = ["Dinheiro", "Cartão Débito", "Cartão Crédito", "Pix", "Convênio"];
 const STATUS_OPTIONS = ["Pago", "Pendente", "Cancelado"];
@@ -43,38 +47,90 @@ const FORM_INICIAL = {
 };
 
 /* ---- GRÁFICO A: Receita por mês (barras verticais) ---- */
-/* receita: [{ mes: "AAAA-MM", pago }] — últimos 6 meses, somados no servidor */
+/* receita: [{ mes: "AAAA-MM", pago }] — últimos 6 meses, somados no servidor.
+   O último mês é o corrente (destacado); a variação compara com o anterior. */
+const moedaCompacta = v => Number(v || 0).toLocaleString("pt-BR", {
+    style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 1,
+});
+
+// Teto "redondo" para o eixo (1, 2, 2,5 ou 5 × 10^n), com folga para o rótulo da barra.
+// Nos cards do celular: valor cheio até R$ 9.999,99; acima disso, "R$ 12,3 mil".
+const moedaCurta = v => (Number(v || 0) >= 10000 ? moedaCompacta(v) : formatCurrency(v));
+
+function tetoDoEixo(max) {
+    if (max <= 0) return 100;
+    const alvo = max * 1.15;
+    const base = 10 ** Math.floor(Math.log10(alvo));
+    return [1, 2, 2.5, 5, 10].map(f => f * base).find(v => v >= alvo);
+}
+
 function GraficoMensal({ receita }) {
     const meses = receita.map(({ mes, pago }) => {
         const [ano, m] = mes.split("-").map(Number);
-        const label = new Date(ano, m - 1, 1).toLocaleDateString("pt-BR", { month: "short", year: "2-digit" });
-        return { label, pago: Number(pago || 0) };
+        const data = new Date(ano, m - 1, 1);
+        return {
+            chave: mes,
+            curto: data.toLocaleDateString("pt-BR", { month: "short" }).replace(".", ""),
+            longo: data.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }),
+            pago: Number(pago || 0),
+        };
     });
-    const max = Math.max(...meses.map(m => m.pago), 1);
+    const total = meses.reduce((s, m) => s + m.pago, 0);
+    const teto = tetoDoEixo(Math.max(0, ...meses.map(m => m.pago)));
+    const atual = meses[meses.length - 1];
+    const anterior = meses[meses.length - 2];
+    const variacao = atual && anterior && anterior.pago > 0 ? ((atual.pago - anterior.pago) / anterior.pago) * 100 : null;
+    const melhor = meses.reduce((a, b) => (b.pago > (a?.pago ?? -1) ? b : a), null);
+    const comReceita = meses.filter(m => m.pago > 0).length;
 
     return (
-        <div style={{ background: "var(--ThemeColor)", borderRadius: "14px", border: "1px solid var(--LineColor)", padding: "22px", flex: 1, boxShadow: "var(--shadow-sm)" }}>
-            <p style={{ margin: "0 0 1.5rem 0", fontWeight: 700, fontSize: "14px", color: "var(--TextColor75)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Receita Mensal (Pago)</p>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: "8px", height: "120px" }}>
-                {meses.map((m, i) => (
-                    <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", height: "100%" }}>
-                        <div style={{ flex: 1, width: "100%", display: "flex", alignItems: "flex-end" }}>
-                            <div
-                                title={formatCurrency(m.pago)}
-                                style={{
-                                    width: "100%",
-                                    background: "var(--PrimaryColorsTheme)",
-                                    borderRadius: "6px 6px 0 0",
-                                    height: `${max > 0 ? Math.max((m.pago / max) * 100, m.pago > 0 ? 4 : 0) : 0}%`,
-                                    transition: "height 0.4s",
-                                    minHeight: m.pago > 0 ? "4px" : "0",
-                                }}
-                            />
-                        </div>
-                        <span style={{ fontSize: "10px", color: "var(--TextColor75)", fontWeight: 600, whiteSpace: "nowrap" }}>{m.label}</span>
-                    </div>
-                ))}
+        <div className="gr-card">
+            <div className="gr-topo">
+                <div>
+                    <p className="gr-titulo">Receita mensal (pago)</p>
+                    <p className="gr-total">{formatCurrency(total)}<small>nos últimos {meses.length} meses</small></p>
+                </div>
+                {variacao !== null && (
+                    <span className={`gr-variacao ${variacao > 0 ? "sobe" : variacao < 0 ? "desce" : ""}`}
+                        title={`${atual.longo} comparado a ${anterior.longo}`}>
+                        {variacao > 0 ? <TrendingUp size={14} strokeWidth={2.5} /> : variacao < 0 ? <TrendingDown size={14} strokeWidth={2.5} /> : null}
+                        {variacao > 0 ? "+" : ""}{variacao.toFixed(0)}% vs {anterior.curto}
+                    </span>
+                )}
             </div>
+
+            {comReceita === 0 ? (
+                <p className="gr-vazio">Nenhum pagamento recebido nos últimos meses.</p>
+            ) : (
+                <>
+                    <div className="gr-area" role="img"
+                        aria-label={`Receita paga por mês: ${meses.map(m => `${m.longo} ${formatCurrency(m.pago)}`).join("; ")}`}>
+                        <div className="gr-eixo" aria-hidden="true">
+                            {[1, 0.5, 0].map(f => <span key={f}>{moedaCompacta(teto * f)}</span>)}
+                        </div>
+                        <div className="gr-plot">
+                            <div className="gr-grade" aria-hidden="true"><span /><span /><span /></div>
+                            <div className="gr-barras">
+                                {meses.map((m, i) => (
+                                    <div key={m.chave} className={`gr-coluna${i === meses.length - 1 ? " atual" : ""}`}
+                                        title={`${m.longo}: ${formatCurrency(m.pago)}`}>
+                                        <div className="gr-trilho">
+                                            {m.pago > 0 && <span className="gr-valor">{moedaCompacta(m.pago)}</span>}
+                                            <div className="gr-barra" style={{ height: `${(m.pago / teto) * 100}%`, minHeight: m.pago > 0 ? "4px" : 0 }} />
+                                        </div>
+                                        <span className="gr-mes">{i === meses.length - 1 ? "Este mês" : m.curto}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="gr-rodape">
+                        <p>Média mensal<strong>{formatCurrency(total / (meses.length || 1))}</strong></p>
+                        <p>Melhor mês<strong>{melhor ? `${melhor.curto} · ${formatCurrency(melhor.pago)}` : "—"}</strong></p>
+                    </div>
+                </>
+            )}
         </div>
     );
 }
@@ -122,6 +178,12 @@ function Financial() {
     const isOwner = papel === "Dono";
     const opc_bar = useSidebar("financial");
 
+    // Seletor Resumo | Lançamentos (só aparece no celular)
+    const modoAbas = useMedia("(max-width: 768px)");
+    const [abaAtiva, setAbaAtiva] = useState("resumo");
+    const mostrarResumo = !modoAbas || abaAtiva === "resumo";
+    const mostrarLancamentos = !modoAbas || abaAtiva === "lancamentos";
+
     /* estados */
     const [listaPag, setListaPag] = useState({ items: [], total: 0, per_page: POR_PAGINA });
     const [pagina, setPagina] = useState(1);
@@ -131,7 +193,7 @@ function Financial() {
     const [dentistas, setDentistas] = useState([]);
     const [loading, setLoading] = useState(true);
     const [erroCarregar, setErroCarregar] = useState(false);
-    const { toast, erroCampo, erroDoServidor } = useFeedback();
+    const { toast, confirmar, erroCampo, erroDoServidor } = useFeedback();
     const [filtroStatus, setFiltroStatus] = useState("Todos");
 
     /* modal novo lançamento */
@@ -257,13 +319,23 @@ function Financial() {
         }
     }
 
-    async function marcarComoPago(id) {
-        setAtualizando(id);
+    async function mudarStatus(l, novoStatus) {
+        if (novoStatus === "Cancelado") {
+            const ok = await confirmar({
+                titulo: "Cancelar lançamento?",
+                mensagem: `${formatCurrency(l.valor)} de ${l.pacientes?.nome || "paciente"}${l.descricao ? ` (${l.descricao})` : ""} deixa de contar no faturamento${l.status_pagamento === "Pago" ? ", na receita e no repasse do dentista" : " e no valor a receber"}.`,
+                acao: "Cancelar lançamento",
+            });
+            if (!ok) return;
+        }
+        setAtualizando(l.id);
         try {
-            await apiAtualizarLancamento(token, id, { status_pagamento: "Pago" });
+            await apiAtualizarLancamento(token, l.id, { status_pagamento: novoStatus });
             carregarLista(pagina, filtroStatus);
             carregarResumo();
-            toast({ tipo: "sucesso", titulo: "Pagamento registrado", mensagem: "O lançamento foi marcado como pago." });
+            toast(novoStatus === "Pago"
+                ? { tipo: "sucesso", titulo: "Pagamento registrado", mensagem: `${formatCurrency(l.valor)} · ${l.pacientes?.nome || "Lançamento"}` }
+                : { tipo: "sucesso", titulo: "Lançamento cancelado", mensagem: `${formatCurrency(l.valor)} · ${l.pacientes?.nome || "Lançamento"}` });
         } catch (err) {
             console.error("Erro ao atualizar lançamento", err);
             toast({ tipo: "erro", titulo: "Não foi possível atualizar o lançamento", mensagem: err.message || "Tente novamente em instantes." });
@@ -376,29 +448,43 @@ function Financial() {
                 )}
 
                 {/* ---- CARDS DE MÉTRICAS ---- */}
+                {/* No celular os 3 ficam numa linha só, compactos (igual ao estoque). */}
                 <div className="fin-metricas">
-                    <div style={{ background: "var(--ThemeColor)", borderRadius: "14px", border: "1px solid var(--LineColor)", padding: "22px", boxShadow: "var(--shadow-sm)" }}>
-                        <p style={{ margin: "0 0 0.25rem 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Total Pago no Mês</p>
-                        <p style={{ margin: 0, fontSize: "28px", fontWeight: 800, color: "var(--SuccessText)", fontFamily: "var(--font-secondary)" }}>
-                            {loading ? "—" : formatCurrency(totalPago)}
-                        </p>
-                    </div>
-                    <div style={{ background: "var(--ThemeColor)", borderRadius: "14px", border: "1px solid var(--LineColor)", padding: "22px", boxShadow: "var(--shadow-sm)" }}>
-                        <p style={{ margin: "0 0 0.25rem 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Total Pendente</p>
-                        <p style={{ margin: 0, fontSize: "28px", fontWeight: 800, color: "var(--WarningText)", fontFamily: "var(--font-secondary)" }}>
-                            {loading ? "—" : formatCurrency(totalPendente)}
-                        </p>
-                    </div>
-                    <div style={{ background: "var(--ThemeColor)", borderRadius: "14px", border: "1px solid var(--LineColor)", padding: "22px", boxShadow: "var(--shadow-sm)" }}>
-                        <p style={{ margin: "0 0 0.25rem 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Total de Lançamentos</p>
-                        <p style={{ margin: 0, fontSize: "28px", fontWeight: 800, color: "var(--PrimaryColorsTheme)", fontFamily: "var(--font-secondary)" }}>
-                            {loading ? "—" : totalLancamentos}
-                        </p>
-                    </div>
+                    {[
+                        { rotulo: "Total pago no mês", curto: "Pago no mês", valor: formatCurrency(totalPago), compacto: moedaCurta(totalPago), cor: "var(--SuccessText)" },
+                        { rotulo: "Total pendente", curto: "Pendente", valor: formatCurrency(totalPendente), compacto: moedaCurta(totalPendente), cor: "var(--WarningText)" },
+                        { rotulo: "Total de lançamentos", curto: "Lançamentos", valor: totalLancamentos, cor: "var(--PrimaryColorsTheme)" },
+                    ].map(m => (
+                        <div key={m.rotulo} className="fin-metrica">
+                            <p className="fin-metrica-rotulo">
+                                <span className="hide-mobile">{m.rotulo}</span>
+                                <span className="show-mobile">{m.curto}</span>
+                            </p>
+                            <p className="fin-metrica-valor" style={{ color: m.cor }} title={String(m.valor)}>
+                                {loading ? "—" : (<>
+                                    <span className="hide-mobile">{m.valor}</span>
+                                    <span className="show-mobile">{m.compacto ?? m.valor}</span>
+                                </>)}
+                            </p>
+                        </div>
+                    ))}
                 </div>
 
+                {/* ---- SELETOR RESUMO | LANÇAMENTOS (só no celular) ---- */}
+                {modoAbas && (
+                    <SeletorAbas
+                        rotulo="Alternar entre resumo e lista de lançamentos"
+                        ativa={abaAtiva}
+                        onMudar={setAbaAtiva}
+                        abas={[
+                            { id: "resumo", label: "Resumo", Icon: ChartColumn },
+                            { id: "lancamentos", label: "Lançamentos", Icon: Receipt, total: totalLancamentos },
+                        ]}
+                    />
+                )}
+
                 {/* ---- GRÁFICOS ---- */}
-                {!loading && resumo && resumo.total_lancamentos > 0 && (
+                {mostrarResumo && !loading && resumo && resumo.total_lancamentos > 0 && (
                     <div className="fin-graficos">
                         <GraficoMensal receita={resumo.receita_mensal || []} />
                         <GraficoFormas porForma={resumo.por_forma || []} />
@@ -406,7 +492,7 @@ function Financial() {
                 )}
 
                 {/* ---- REPASSES POR DENTISTA (somente Owner) ---- */}
-                {isOwner && (
+                {mostrarResumo && isOwner && (
                     <div className="camp-clinic camp-register camp-compact">
                         <div className="fin-repasse-header">
                             <div>
@@ -454,6 +540,7 @@ function Financial() {
                     </div>
                 )}
 
+                {mostrarLancamentos && (<>
                 {/* ---- FILTROS ---- */}
                 <div className="fin-filtros">
                     {["Todos", ...STATUS_OPTIONS].map(s => (
@@ -525,16 +612,19 @@ function Financial() {
                                             <span className="hide-mobile" style={{ background: st.bg, color: st.color, padding: "4px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: 700, whiteSpace: "nowrap", alignSelf: "center" }}>
                                                 {l.status_pagamento}
                                             </span>
-                                            <div style={{ textAlign: "right" }}>
-                                                {l.status_pagamento === "Pendente" && (
-                                                    <button
-                                                        onClick={() => marcarComoPago(l.id)}
-                                                        disabled={atualizando === l.id}
-                                                        className="submit"
-                                                        style={{ padding: "6px 12px", fontSize: "12px", borderRadius: "8px", background: "var(--PrimaryColorsTheme)", color: "white", border: "none", boxShadow: "none", whiteSpace: "nowrap" }}
-                                                    >
-                                                        {atualizando === l.id ? "..." : "Marcar Pago"}
-                                                    </button>
+                                            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                                                {l.status_pagamento === "Cancelado" ? (
+                                                    <span className="text75" title="Lançamento cancelado" style={{ paddingRight: "12px" }}>—</span>
+                                                ) : (
+                                                    <MenuAcoes
+                                                        rotulo={`Ações do lançamento de ${l.pacientes?.nome || "paciente"}`}
+                                                        itens={[
+                                                            ...(l.status_pagamento === "Pendente"
+                                                                ? [{ label: "Marcar como pago", Icon: CircleCheckBig, cor: "var(--SuccessText)", disabled: atualizando === l.id, onClick: () => mudarStatus(l, "Pago") }]
+                                                                : []),
+                                                            { label: "Cancelar lançamento", Icon: Ban, cor: "var(--DangerText)", disabled: atualizando === l.id, onClick: () => mudarStatus(l, "Cancelado") },
+                                                        ]}
+                                                    />
                                                 )}
                                             </div>
                                         </div>
@@ -552,6 +642,7 @@ function Financial() {
                         rotulo="lançamentos"
                     />
                 </div>
+                </>)}
             </main>
         </>
     );

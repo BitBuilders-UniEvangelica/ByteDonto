@@ -1,0 +1,235 @@
+/* BUSCA RÁPIDA DE PACIENTE (recepção) */
+.busca-rapida {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.busca-rapida-rotulo {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--PrimaryColorsTheme);
+}
+
+.busca-rapida-linha {
+    display: flex;
+    gap: 0.75rem;
+    align-items: stretch;
+}
+
+.busca-rapida-caixa {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+}
+
+.busca-rapida-campo {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    height: 48px;
+    padding: 0 0.6rem 0 1rem;
+    background: var(--BackColor, #F8FAFC);
+    border: 1px solid var(--LineColor);
+    border-radius: 12px;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.busca-rapida-campo:focus-within {
+    background: var(--ThemeColor, #fff);
+    border-color: var(--PrimaryColors);
+    box-shadow: 0 0 0 3px rgba(14, 116, 144, 0.15);
+}
+.busca-rapida-campo.selecionado {
+    background: var(--PrimaryColorsBack);
+    border-color: var(--PrimaryColors);
+}
+
+.busca-rapida-icone {
+    color: var(--TextColor75);
+    flex-shrink: 0;
+}
+
+.busca-rapida-campo input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    font: inherit;
+    font-size: 14px;
+    color: var(--TextColor);
+    box-shadow: none;
+}
+.busca-rapida-campo.selecionado input {
+    font-weight: 700;
+    color: var(--PrimaryColorsTheme);
+    cursor: default;
+}
+
+.busca-rapida-detalhe {
+    font-family: var(--font-secondary);
+    font-size: 12px;
+    color: var(--TextColor75);
+    white-space: nowrap;
+}
+
+.busca-rapida-limpar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    padding: 0;
+    min-height: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--TextColor75);
+    cursor: pointer;
+}
+.busca-rapida-limpar:hover {
+    background: var(--LineColor);
+    color: var(--TextColor);
+}
+
+/* Lista suspensa: até 6 pacientes visíveis, o resto rola por dentro */
+.busca-rapida-lista {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: var(--z-dropdown);
+    background: var(--ThemeColor, #fff);
+    border: 1px solid var(--LineColor);
+    border-radius: 12px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+    overflow: hidden;
+}
+.busca-rapida-lista ul {
+    --altura-item: 58px;
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+    max-height: calc(var(--altura-item) * 6 + 12px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.busca-rapida-lista li {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: var(--altura-item);
+    padding: 0 0.75rem;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.busca-rapida-lista li.ativo {
+    background: var(--PrimaryColorsBack);
+}
+
+.busca-rapida-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--PrimaryColorsBack);
+    color: var(--PrimaryColorsTheme);
+    font-size: 13px;
+    font-weight: 700;
+}
+.busca-rapida-avatar.pequeno {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+    background: var(--PrimaryColors);
+    color: #fff;
+}
+.busca-rapida-lista li.ativo .busca-rapida-avatar {
+    background: var(--PrimaryColors);
+    color: #fff;
+}
+
+.busca-rapida-texto {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.busca-rapida-texto strong {
+    font-size: 14px;
+    color: var(--TextColor);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.busca-rapida-texto small {
+    font-family: var(--font-secondary);
+    font-size: 12px;
+    color: var(--TextColor75);
+}
+
+.busca-rapida-vazio {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 1rem;
+    font-size: 14px;
+    color: var(--TextColor75);
+}
+
+.busca-rapida-acoes {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.busca-rapida-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    height: 48px;
+    padding: 0 1.25rem;
+    border: 1px solid var(--PrimaryColorsTheme);
+    border-radius: 12px;
+    background: var(--PrimaryColorsTheme);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: opacity 0.15s, background 0.15s;
+}
+.busca-rapida-btn:hover:not(:disabled) {
+    background: var(--PrimaryColors);
+}
+.busca-rapida-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+.busca-rapida-btn.secundario {
+    background: var(--ThemeColor, #fff);
+    color: var(--PrimaryColorsTheme);
+}
+.busca-rapida-btn.secundario:hover {
+    background: var(--PrimaryColorsBack);
+}
+
+@media (max-width: 768px) {
+    .busca-rapida-linha {
+        flex-direction: column;
+    }
+    .busca-rapida-acoes .busca-rapida-btn {
+        flex: 1;
+    }
+    .busca-rapida-detalhe {
+        display: none;
+    }
+}
