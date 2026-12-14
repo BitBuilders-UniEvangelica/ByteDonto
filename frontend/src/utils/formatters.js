@@ -211,3 +211,11 @@ export function erroDataNascimento(v) {
 export function momentoNoPassado(data, hora) {
     return `${data}T${hora || "00:00"}` < `${hojeLocal()}T${horaLocal()}`;
 }
+
+/* Valor em reais curto para espaços apertados (cards no celular):
+   até R$ 9.999,99 mostra cheio; acima, "R$ 12,3 mil". */
+export function formatCurrencyCurta(v) {
+    const n = Number(v || 0);
+    if (n < 10000) return formatCurrency(n);
+    return n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 1 });
+}

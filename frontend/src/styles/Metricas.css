@@ -1,0 +1,88 @@
+/* CARDS DE MÉTRICAS — padrão único (components/metricas/CardsMetricas.jsx) */
+.metricas {
+    display: grid;
+    grid-template-columns: repeat(var(--colunas, 3), minmax(0, 1fr));
+    gap: 1rem;
+}
+.metrica {
+    min-width: 0;
+    padding: 20px 22px;
+    background: var(--ThemeColor);
+    border: 1px solid var(--LineColor);
+    border-radius: 14px;
+    box-shadow: var(--shadow-sm);
+}
+.metrica .metrica-icone {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin-bottom: 1rem;
+    border-radius: 10px;
+    background: var(--PrimaryColorsBack);
+    color: var(--PrimaryColorsTheme);
+}
+.metrica .metrica-valor {
+    margin: 0 0 0.3rem 0;
+    font-family: var(--font-secondary);
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.1;
+    color: var(--TextColor);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.metrica .metrica-rotulo {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--TextColor75);
+}
+.metrica .metrica-valor span,
+.metrica .metrica-rotulo span {
+    font: inherit;
+    color: inherit;
+}
+.metrica .metrica-curto { display: none; }
+
+/* tons */
+.metrica.sucesso .metrica-icone { background: var(--SuccessBack); color: var(--SuccessText); }
+.metrica.sucesso .metrica-valor { color: var(--SuccessText); }
+.metrica.alerta .metrica-icone { background: var(--WarningBack); color: var(--WarningText); }
+.metrica.alerta .metrica-valor { color: var(--WarningText); }
+.metrica.perigo .metrica-icone { background: var(--DangerBack); color: var(--DangerText); }
+.metrica.perigo .metrica-valor { color: var(--DangerText); }
+
+/* esqueleto enquanto carrega */
+.metrica.carregando .metrica-valor,
+.metrica.carregando .metrica-rotulo {
+    color: transparent;
+    background: var(--LineColor);
+    border-radius: 6px;
+    width: 60%;
+}
+.metrica.carregando .metrica-rotulo { width: 80%; }
+
+/* Telas médias: com 5 cards, o "opcional" sai e ficam 4 por linha */
+@media (max-width: 1280px) {
+    .metricas[data-qtd="5"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .metricas .metrica.opcional { display: none; }
+    .metrica .metrica-valor { font-size: 24px; }
+}
+
+/* Celular: compactos, sem ícone; 3 numa linha, 4+ em 2 colunas */
+@media (max-width: 768px) {
+    .metricas { gap: 0.5rem; }
+    .metricas[data-qtd="4"],
+    .metricas[data-qtd="5"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metrica { padding: 12px; border-radius: 12px; }
+    .metrica .metrica-icone { display: none; }
+    .metrica .metrica-valor { font-size: 17px; margin-bottom: 0.2rem; }
+    .metricas[data-qtd="3"] .metrica .metrica-valor { font-size: 15px; }
+    .metrica .metrica-rotulo { font-size: 11px; line-height: 1.25; }
+    .metrica .metrica-longo { display: none; }
+    .metrica .metrica-curto { display: inline; }
+}

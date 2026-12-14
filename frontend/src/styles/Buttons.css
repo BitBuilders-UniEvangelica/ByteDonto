@@ -156,3 +156,34 @@ button.bar p {
         min-height: 44px;
     }
 }
+
+/* DANGER — contorno vermelho (ex.: "Excluir Clínica" ao lado do salvar) */
+.edit-clinic-acoes {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    margin-top: 2rem;
+    flex-wrap: wrap;
+}
+
+form button.btn-excluir {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background-color: transparent;
+    color: var(--DangerText);
+    border: 1px solid var(--DangerText);
+    font-size: 14px;
+    font-weight: 600;
+    font-family: var(--font-primary);
+}
+
+form button.btn-excluir:hover:not(:disabled) {
+    background-color: var(--DangerBack);
+}
+
+@media (max-width: 768px) {
+    .edit-clinic-acoes { flex-direction: column-reverse; align-items: stretch; }
+    .edit-clinic-acoes button { justify-content: center; }
+}

@@ -73,4 +73,4 @@ def test_equipe_colunas_por_papel(client, base):
 def test_lista_de_clinicas_enxuta(client, base):
     _, _, _, h = base
     c = client.get("/api/clinicas/", headers=h).get_json()[0]
-    assert set(c) == {"id", "nome_fantasia", "razao_social", "cnpj", "nome", "ativa"}
+    assert set(c) == {"id", "nome_fantasia", "razao_social", "cnpj", "telefone", "nome", "ativa"}

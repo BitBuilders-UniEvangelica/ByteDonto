@@ -6,47 +6,6 @@
     animation: fadeIn 0.3s;
 }
 
-/* ---- resumo ---- */
-.fp-resumo {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1rem;
-}
-.fp-metrica {
-    display: flex;
-    align-items: center;
-    gap: 0.9rem;
-    padding: 1rem 1.25rem;
-    background: var(--ThemeColor);
-    border: 1px solid var(--LineColor);
-    border-radius: 14px;
-    box-shadow: var(--shadow-sm);
-}
-.fp-metrica p {
-    margin: 0 0 2px 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--TextColor75);
-}
-.fp-metrica strong {
-    font-family: var(--font-secondary);
-    font-size: 20px;
-    color: var(--TextColor);
-}
-.fp-metrica-icone {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    flex-shrink: 0;
-    border-radius: 12px;
-    background: var(--PrimaryColorsBack);
-    color: var(--PrimaryColorsTheme);
-}
-.fp-metrica.sucesso .fp-metrica-icone { background: var(--SuccessBack); color: var(--SuccessText); }
-.fp-metrica.alerta .fp-metrica-icone { background: var(--WarningBack); color: var(--WarningText); }
-
 /* ---- colunas ---- */
 .fp-grid {
     display: grid;
@@ -298,7 +257,6 @@
     .fp-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 768px) {
-    .fp-resumo { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
     .fp-linha { grid-template-columns: minmax(0, 1fr); }
     .fp-card { padding: 1.1rem; }
 }

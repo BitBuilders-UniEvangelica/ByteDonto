@@ -442,7 +442,7 @@ function ReceptionDashboard() {
                 <div style={{ display: 'grid', gridTemplateColumns: modoAbas ? '1fr' : '2fr 1fr', gap: '2rem' }}>
                     {/* AGENDA GERAL */}
                     {mostrarAgenda && (
-                    <div className="camp-clinic" style={{ padding: '2.5rem' }}>
+                    <div className="camp-clinic agenda-card">
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: '0.6rem' }}>
                                 <CalendarDays size={20} strokeWidth={2} style={{ color: 'var(--PrimaryColorsTheme)' }} />
@@ -482,7 +482,8 @@ function ReceptionDashboard() {
                                 {ehHoje ? "Nenhum agendamento para hoje." : "Nenhum agendamento para este dia."}
                             </p>
                         ) : (
-                            <div className="table">
+                            <div className={modoAbas ? "agenda-lista" : "table"}>
+                                {!modoAbas && (
                                 <div className="table-header" style={{ gridTemplateColumns: '0.8fr 1.6fr 1.4fr 1.2fr 1fr 0.5fr' }}>
                                     <p className="text75">Horário</p>
                                     <p className="text75">Paciente</p>
@@ -491,7 +492,8 @@ function ReceptionDashboard() {
                                     <p className="text75">Status</p>
                                     <p className="text75" style={{ textAlign: 'right' }}>Ações</p>
                                 </div>
-                                <div className="table-body">
+                                )}
+                                <div className={modoAbas ? undefined : "table-body"}>
                                     {consultasDoDia.map(c => {
                                         // Check-in só no próprio dia; falta só quando o dia já chegou;
                                         // cancelar só o que ainda não passou.
@@ -507,6 +509,55 @@ function ReceptionDashboard() {
                                         const podeCancelar = (agendado && diaSelecionado >= hoje && exibido !== "Faltou") || naSalaAgora;
                                         const ocupado = atualizandoId === c.id;
                                         const temAcoes = podeCheckin || podeFaltou || podeIniciar || podeVoltarFila || podeConcluir || podeCancelar;
+                                        const acoes = (
+                                            temAcoes ? (
+                                                <MenuAcoes
+                                                    rotulo={`Ações da consulta de ${c.pacientes?.nome || "paciente"}`}
+                                                    itens={[
+                                                        podeCheckin && {
+                                                            label: "Check-in", Icon: UserCheck, cor: "var(--PrimaryColorsTheme)",
+                                                            disabled: ocupado, onClick: () => alterarStatus(c.id, "Aguardando"),
+                                                        },
+                                                        podeIniciar && {
+                                                            label: "Iniciar atendimento", Icon: Stethoscope, cor: "var(--PrimaryColorsTheme)",
+                                                            disabled: ocupado, onClick: () => alterarStatus(c.id, "Em Atendimento"),
+                                                        },
+                                                        podeConcluir && {
+                                                            label: "Concluir atendimento", Icon: CircleCheckBig, cor: "var(--SuccessText)",
+                                                            disabled: ocupado, onClick: () => alterarStatus(c.id, "Finalizado"),
+                                                        },
+                                                        podeVoltarFila && {
+                                                            label: "Voltar para a espera", Icon: Undo2,
+                                                            disabled: ocupado, onClick: () => alterarStatus(c.id, "Aguardando"),
+                                                        },
+                                                        podeFaltou && {
+                                                            label: "Marcar falta", Icon: UserX, cor: "var(--WarningText)",
+                                                            disabled: ocupado, onClick: () => alterarStatus(c.id, "Faltou"),
+                                                        },
+                                                        podeCancelar && {
+                                                            label: "Cancelar consulta", Icon: X, cor: "var(--DangerText)",
+                                                            disabled: ocupado, onClick: () => alterarStatus(c.id, "Cancelado"),
+                                                        },
+                                                    ].filter(Boolean)}
+                                                />
+                                            ) : (
+                                                <span className="text75" style={{ fontSize: '12px', width: '34px', textAlign: 'center' }}>—</span>
+                                            )
+                                        );
+                                        if (modoAbas) {
+                                            // Celular: linha compacta, sem colunas lado a lado.
+                                            return (
+                                                <div key={c.id} className="agenda-item">
+                                                    <span className="agenda-item-hora">{c.data_agendada?.slice(11, 16) || "—"}</span>
+                                                    <div className="agenda-item-texto">
+                                                        <strong>{c.pacientes?.nome || "—"}</strong>
+                                                        <small>{[c.dentista?.nome, c.tipo_atendimento].filter(Boolean).join(" · ") || "—"}</small>
+                                                        <StatusPill status={exibido} />
+                                                    </div>
+                                                    <div className="agenda-item-acoes">{acoes}</div>
+                                                </div>
+                                            );
+                                        }
                                         return (
                                             <div key={c.id} className="table-row" style={{ gridTemplateColumns: '0.8fr 1.6fr 1.4fr 1.2fr 1fr 0.5fr', alignItems: 'center' }}>
                                                 <p style={{ fontWeight: 600 }}>{c.data_agendada?.slice(11, 16) || "—"}</p>
@@ -515,39 +566,7 @@ function ReceptionDashboard() {
                                                 <p className="text75">{c.tipo_atendimento || "—"}</p>
                                                 <p><StatusPill status={exibido} /></p>
                                                 <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
-                                                    {temAcoes ? (
-                                                        <MenuAcoes
-                                                            rotulo={`Ações da consulta de ${c.pacientes?.nome || "paciente"}`}
-                                                            itens={[
-                                                                podeCheckin && {
-                                                                    label: "Check-in", Icon: UserCheck, cor: "var(--PrimaryColorsTheme)",
-                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Aguardando"),
-                                                                },
-                                                                podeIniciar && {
-                                                                    label: "Iniciar atendimento", Icon: Stethoscope, cor: "var(--PrimaryColorsTheme)",
-                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Em Atendimento"),
-                                                                },
-                                                                podeConcluir && {
-                                                                    label: "Concluir atendimento", Icon: CircleCheckBig, cor: "var(--SuccessText)",
-                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Finalizado"),
-                                                                },
-                                                                podeVoltarFila && {
-                                                                    label: "Voltar para a espera", Icon: Undo2,
-                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Aguardando"),
-                                                                },
-                                                                podeFaltou && {
-                                                                    label: "Marcar falta", Icon: UserX, cor: "var(--WarningText)",
-                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Faltou"),
-                                                                },
-                                                                podeCancelar && {
-                                                                    label: "Cancelar consulta", Icon: X, cor: "var(--DangerText)",
-                                                                    disabled: ocupado, onClick: () => alterarStatus(c.id, "Cancelado"),
-                                                                },
-                                                            ].filter(Boolean)}
-                                                        />
-                                                    ) : (
-                                                        <span className="text75" style={{ fontSize: '12px', width: '34px', textAlign: 'center' }}>—</span>
-                                                    )}
+                                                    {acoes}
                                                 </div>
                                             </div>
                                         );
@@ -560,7 +579,7 @@ function ReceptionDashboard() {
 
                     {/* SALA DE ESPERA */}
                     {mostrarEspera && (
-                    <div className="camp-clinic" style={{ padding: '2.5rem' }}>
+                    <div className="camp-clinic agenda-card">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                                 <Users size={20} strokeWidth={2} style={{ color: 'var(--PrimaryColorsTheme)' }} />

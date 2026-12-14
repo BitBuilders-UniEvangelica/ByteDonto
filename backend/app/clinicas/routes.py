@@ -9,7 +9,26 @@ from app.auth_utils import (
 clinicas_bp = Blueprint("clinicas", __name__)
 
 # Colunas da lista de clínicas (tela "Minhas clínicas").
-COLUNAS_LISTA = "id, nome_fantasia, razao_social, cnpj"
+COLUNAS_LISTA = "id, nome_fantasia, razao_social, cnpj, telefone"
+# Sem 'telefone' (migration_atualizacoes.sql ainda não aplicada).
+COLUNAS_LISTA_BASICAS = "id, nome_fantasia, razao_social, cnpj"
+
+
+def _selecionar_clinicas(campo, valor):
+    """Seleciona as colunas da lista; se 'telefone' ainda não existir no banco,
+    refaz a consulta só com as colunas básicas em vez de quebrar."""
+    def _exec(colunas):
+        q = supabase.table("clinicas").select(colunas).eq(campo, valor)
+        if campo == "dono_id":
+            q = q.order("created_at")
+        return q.execute().data or []
+
+    try:
+        return _exec(COLUNAS_LISTA)
+    except Exception as e:
+        if "Could not find" in str(e) or "telefone" in str(e):
+            return _exec(COLUNAS_LISTA_BASICAS)
+        raise
 
 # Colunas reais da tabela 'clinicas' que o cliente pode gravar.
 # Obs.: o frontend envia "nome" — ele é mapeado para "nome_fantasia" abaixo.
@@ -133,19 +152,11 @@ def listar_clinicas():
         def gerar():
             # Clínicas que o usuário possui (é dono) — só o que a lista exibe;
             # endereço, redes sociais e resumo vêm de GET /clinicas/<id>.
-            result = (
-                supabase.table("clinicas")
-                .select(COLUNAS_LISTA)
-                .eq("dono_id", user_id)
-                .order("created_at")
-                .execute()
-            )
-            clinicas = result.data or []
+            clinicas = _selecionar_clinicas("dono_id", user_id)
 
             # Membro sem clínicas próprias: cai de volta para a clínica ativa
             if not clinicas and clinica_ativa_id:
-                fallback = supabase.table("clinicas").select(COLUNAS_LISTA).eq("id", clinica_ativa_id).execute()
-                clinicas = fallback.data or []
+                clinicas = _selecionar_clinicas("id", clinica_ativa_id)
 
             for c in clinicas:
                 c["nome"] = c.get("nome_fantasia")
@@ -176,6 +187,73 @@ def ativar_clinica(clinica_id):
 
         supabase.table("usuarios").update({"clinica_id": clinica_id}).eq("id", user_id).execute()
         return jsonify({"ok": True, "clinica_id": clinica_id}), 200
+    except Exception as e:
+        return tratar_erro(e)
+
+
+@clinicas_bp.route("/<clinica_id>", methods=["DELETE"])
+def excluir_clinica(clinica_id):
+    """
+    Exclui DEFINITIVAMENTE uma clínica do dono autenticado.
+
+    O banco apaga em cascata (ON DELETE CASCADE) pacientes, agenda, financeiro,
+    planos, imagens, estoque e esterilização da clínica, além dos perfis da
+    equipe. Antes disso:
+      * recusa excluir a única clínica do dono (ele ficaria sem clínica);
+      * se ela for a clínica ativa do dono, troca a ativa para outra dele —
+        senão o perfil do próprio dono seria apagado junto;
+      * apaga a auditoria do prontuário da clínica (não tem FK para clínica e
+        referencia os perfis da equipe, o que travaria a exclusão).
+    Depois remove do Auth as contas dos membros, como em "remover membro".
+    """
+    token = get_token(request)
+    if not token:
+        return jsonify({"error": "Não autorizado"}), 401
+
+    try:
+        user_id = get_user_id(token)
+
+        clinica = supabase.table("clinicas").select("id, dono_id").eq("id", clinica_id).maybe_single().execute()
+        if not (clinica and clinica.data):
+            return jsonify({"error": "Clínica não encontrada"}), 404
+        if clinica.data.get("dono_id") != user_id:
+            return jsonify({"error": "Apenas o proprietário pode excluir esta clínica"}), 403
+
+        outras = [
+            c for c in _selecionar_clinicas("dono_id", user_id)
+            if c.get("id") != clinica_id
+        ]
+        if not outras:
+            return jsonify({
+                "error": "Esta é a sua única clínica. Cadastre outra antes de excluí-la."
+            }), 409
+
+        perfil = supabase.table("usuarios").select("clinica_id").eq("id", user_id).maybe_single().execute()
+        clinica_ativa_id = perfil.data.get("clinica_id") if (perfil and perfil.data) else None
+        if clinica_ativa_id == clinica_id:
+            clinica_ativa_id = outras[0]["id"]
+            supabase.table("usuarios").update({"clinica_id": clinica_ativa_id}).eq("id", user_id).execute()
+
+        membros = (
+            supabase.table("usuarios").select("id").eq("clinica_id", clinica_id).execute().data or []
+        )
+        membros_ids = [m["id"] for m in membros if m.get("id") != user_id]
+
+        supabase.table("auditoria_prontuario").delete().eq("clinica_id", clinica_id).execute()
+        supabase.table("clinicas").delete().eq("id", clinica_id).eq("dono_id", user_id).execute()
+
+        for membro_id in membros_ids:
+            try:
+                supabase.auth.admin.delete_user(membro_id)
+            except Exception:
+                # O perfil já saiu junto com a clínica; uma conta de Auth
+                # órfã não impede o login de ninguém nem expõe dados.
+                pass
+
+        return jsonify({
+            "message": "Clínica excluída com sucesso",
+            "clinica_ativa_id": clinica_ativa_id,
+        }), 200
     except Exception as e:
         return tratar_erro(e)
 

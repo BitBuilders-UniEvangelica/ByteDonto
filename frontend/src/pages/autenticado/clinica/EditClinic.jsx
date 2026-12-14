@@ -1,28 +1,31 @@
 /* IMPORTS OF COMPONENTS */
 import { useState, useEffect } from "react";
-import { Link, useParams, Navigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
-import { apiGetClinic, apiUpdateClinic } from "../../../services/api";
+import { apiGetClinic, apiUpdateClinic, apiExcluirClinica } from "../../../services/api";
 import { maskCNPJ, maskPhone, validarCNPJ } from "../../../utils/formatters";
 import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import { useOwnerSidebar } from "../../../hooks/useSidebar";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Trash2 } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
 import '../../../styles/clinic.css';
 import '../../../styles/Forms.css';
+import '../../../styles/Buttons.css';
 
 /* MAIN COMPONENT */
 function EditClinic() {
     const { id } = useParams();
-    const { token } = useAuth();
+    const { token, refreshUser } = useAuth();
+    const navigate = useNavigate();
     
     /* STATES */
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [excluindo, setExcluindo] = useState(false);
     const [erroCarregar, setErroCarregar] = useState(false);
-    const { toast, erroCampo, erroDoServidor } = useFeedback();
+    const { toast, confirmar, erroCampo, erroDoServidor } = useFeedback();
     
     const [name_clinic, setNameClinic] = useState("");
     const [CNPJ, setCNPJ] = useState("");
@@ -112,6 +115,31 @@ function EditClinic() {
             erroDoServidor(e.message, { name_clinic: /nome/i, CNPJ: /cnpj/i, whatsapp: /whats/i, telefone: /telefone/i }, "Não foi possível salvar");
         } finally {
             setSaving(false);
+        }
+    }
+
+    /* DELETE — pede confirmação antes; a exclusão não tem volta */
+    async function handleExcluir() {
+        const nome = name_clinic || "esta clínica";
+        const ok = await confirmar({
+            titulo: `Excluir ${nome}?`,
+            mensagem: "Esta ação é permanente e não pode ser desfeita. Todos os pacientes, prontuários, "
+                + "agendamentos, lançamentos financeiros, estoque e as contas da equipe desta clínica "
+                + "serão apagados.",
+            acao: "Excluir clínica",
+        });
+        if (!ok) return;
+
+        setExcluindo(true);
+        try {
+            await apiExcluirClinica(token, id);
+            await refreshUser();
+            toast({ tipo: "sucesso", titulo: "Clínica excluída", mensagem: `${nome} foi excluída definitivamente.` });
+            navigate("/owner/clinic", { replace: true });
+        } catch (e) {
+            console.error(e);
+            toast({ tipo: "erro", titulo: "Não foi possível excluir", mensagem: e.message });
+            setExcluindo(false);
         }
     }
 
@@ -277,8 +305,12 @@ function EditClinic() {
                                 </div>
                             </div>
                             
-                            <div style={{ display: "flex", justifyContent: "end", marginTop: '2rem' }}>
-                                <button type="submit" className="submit" disabled={saving}>
+                            <div className="edit-clinic-acoes">
+                                <button type="button" className="btn-excluir" onClick={handleExcluir} disabled={saving || excluindo}>
+                                    <Trash2 size={16} strokeWidth={2.2} aria-hidden="true" />
+                                    {excluindo ? "Excluindo..." : "Excluir Clínica"}
+                                </button>
+                                <button type="submit" className="submit" disabled={saving || excluindo}>
                                     {saving ? "Salvando..." : "Salvar Atualizações"}
                                 </button>
                             </div>

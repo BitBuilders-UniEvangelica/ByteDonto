@@ -10,26 +10,32 @@
     100% { opacity: 1; transform: translateY(0); }
 }
 
-/* GLOBAL AUTH WRAPPER */
+/* GLOBAL AUTH WRAPPER
+   Ocupa exatamente a janela com position: fixed + inset: 0, sem calcular com
+   vh/vw: o Safari do iPhone não reduz vh pelo zoom global (--app-zoom), então
+   calc(100vh / zoom) deixava a página ~33% mais alta que a tela e criava
+   rolagem à toa. Se o cartão não couber (tela baixa), a rolagem fica aqui
+   dentro, e o margin: auto do cartão centraliza sem cortar o topo. */
 .auth-wrapper {
-    min-height: calc(100vh / var(--app-zoom));
-    width: calc(100vw / var(--app-zoom));
+    position: fixed;
+    inset: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     display: flex;
-    align-items: center;
-    justify-content: center;
     background: linear-gradient(-45deg, #0F172A, #1D4ED8, #0F172A, #062366);
     background-size: 400% 400%;
     animation: gradientAnimation 15s ease infinite;
     padding: 1.5rem;
     box-sizing: border-box;
-    position: relative;
-    overflow: hidden;
 }
 
-/* Subtle glowing orbs behind the card */
+/* Subtle glowing orbs behind the card
+   (fixed: não entram na área de rolagem do wrapper) */
 .auth-wrapper::before, .auth-wrapper::after {
     content: '';
-    position: absolute;
+    position: fixed;
     width: 500px;
     height: 500px;
     border-radius: 50%;
@@ -59,6 +65,8 @@
     border-radius: 24px;
     width: 100%;
     max-width: 440px;
+    margin: auto;
+    box-sizing: border-box;
     padding: 3rem 2rem;
     display: flex;
     flex-direction: column;
@@ -253,10 +261,15 @@ button.auth-submit:disabled {
 /* RESPONSIVE */
 @media (max-width: 768px) {
     .auth-wrapper {
-        padding: 1.5rem;
+        padding: 1rem;
     }
+    /* Mais compacto no celular para o formulário caber na tela sem rolar */
     .auth-card {
-        padding: 2.5rem 1.5rem;
+        padding: 2rem 1.25rem;
+        gap: 1.1rem;
+    }
+    .auth-card form .field {
+        margin-bottom: 1rem;
     }
     .auth-card-logo {
         font-size: 20px;

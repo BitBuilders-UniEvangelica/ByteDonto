@@ -14,8 +14,9 @@ import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import { useSidebar } from "../../../hooks/useSidebar";
 import { useRotas } from "../../../hooks/useRotas";
-import { formatCurrency, formatDate, hojeLocal } from "../../../utils/formatters";
-import { FilePlus, AlertTriangle, CircleCheckBig, Ban, TrendingUp, TrendingDown, ChartColumn, Receipt } from "lucide-react";
+import { formatCurrency, formatCurrencyCurta, formatDate, hojeLocal } from "../../../utils/formatters";
+import CardsMetricas from "../../../components/metricas/CardsMetricas";
+import { FilePlus, AlertTriangle, CircleCheckBig, Ban, TrendingUp, TrendingDown, ChartColumn, Receipt, Clock } from "lucide-react";
 import SeletorAbas from "../../../components/abas/SeletorAbas";
 import { useMedia } from "../../../hooks/useMedia";
 import MenuAcoes from "../../../components/menu/MenuAcoes";
@@ -54,9 +55,6 @@ const moedaCompacta = v => Number(v || 0).toLocaleString("pt-BR", {
 });
 
 // Teto "redondo" para o eixo (1, 2, 2,5 ou 5 × 10^n), com folga para o rótulo da barra.
-// Nos cards do celular: valor cheio até R$ 9.999,99; acima disso, "R$ 12,3 mil".
-const moedaCurta = v => (Number(v || 0) >= 10000 ? moedaCompacta(v) : formatCurrency(v));
-
 function tetoDoEixo(max) {
     if (max <= 0) return 100;
     const alvo = max * 1.15;
@@ -448,27 +446,16 @@ function Financial() {
                 )}
 
                 {/* ---- CARDS DE MÉTRICAS ---- */}
-                {/* No celular os 3 ficam numa linha só, compactos (igual ao estoque). */}
-                <div className="fin-metricas">
-                    {[
-                        { rotulo: "Total pago no mês", curto: "Pago no mês", valor: formatCurrency(totalPago), compacto: moedaCurta(totalPago), cor: "var(--SuccessText)" },
-                        { rotulo: "Total pendente", curto: "Pendente", valor: formatCurrency(totalPendente), compacto: moedaCurta(totalPendente), cor: "var(--WarningText)" },
-                        { rotulo: "Total de lançamentos", curto: "Lançamentos", valor: totalLancamentos, cor: "var(--PrimaryColorsTheme)" },
-                    ].map(m => (
-                        <div key={m.rotulo} className="fin-metrica">
-                            <p className="fin-metrica-rotulo">
-                                <span className="hide-mobile">{m.rotulo}</span>
-                                <span className="show-mobile">{m.curto}</span>
-                            </p>
-                            <p className="fin-metrica-valor" style={{ color: m.cor }} title={String(m.valor)}>
-                                {loading ? "—" : (<>
-                                    <span className="hide-mobile">{m.valor}</span>
-                                    <span className="show-mobile">{m.compacto ?? m.valor}</span>
-                                </>)}
-                            </p>
-                        </div>
-                    ))}
-                </div>
+                <CardsMetricas
+                    carregando={loading}
+                    itens={[
+                        { chave: "pago", rotulo: "Total pago no mês", rotuloCurto: "Pago no mês", Icon: CircleCheckBig, tom: "sucesso",
+                          valor: formatCurrency(totalPago), valorCurto: formatCurrencyCurta(totalPago) },
+                        { chave: "pendente", rotulo: "Total pendente", rotuloCurto: "Pendente", Icon: Clock, tom: "alerta",
+                          valor: formatCurrency(totalPendente), valorCurto: formatCurrencyCurta(totalPendente) },
+                        { chave: "qtd", rotulo: "Total de lançamentos", rotuloCurto: "Lançamentos", Icon: Receipt, valor: totalLancamentos },
+                    ]}
+                />
 
                 {/* ---- SELETOR RESUMO | LANÇAMENTOS (só no celular) ---- */}
                 {modoAbas && (
@@ -605,16 +592,16 @@ function Financial() {
                                             <div>
                                                 <p style={{ fontFamily: "var(--font-secondary)", fontWeight: 700 }}>{formatCurrency(l.valor)}</p>
                                                 {/* No celular o status vai embaixo do valor */}
-                                                <span className="show-mobile" style={{ background: st.bg, color: st.color, padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 700, width: "fit-content", marginTop: "4px" }}>
+                                                <span className="show-mobile" style={{ background: st.bg, color: st.color, padding: "2px 10px", borderRadius: "999px", fontSize: "11px", fontWeight: 700, width: "fit-content", marginTop: "4px" }}>
                                                     {l.status_pagamento}
                                                 </span>
                                             </div>
-                                            <span className="hide-mobile" style={{ background: st.bg, color: st.color, padding: "4px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: 700, whiteSpace: "nowrap", alignSelf: "center" }}>
+                                            <span className="hide-mobile" style={{ background: st.bg, color: st.color, padding: "3px 12px", borderRadius: "999px", fontSize: "12px", fontWeight: 700, whiteSpace: "nowrap", alignSelf: "center", justifySelf: "start", width: "fit-content" }}>
                                                 {l.status_pagamento}
                                             </span>
                                             <div style={{ display: "flex", justifyContent: "flex-end" }}>
                                                 {l.status_pagamento === "Cancelado" ? (
-                                                    <span className="text75" title="Lançamento cancelado" style={{ paddingRight: "12px" }}>—</span>
+                                                    <span className="text75" title="Lançamento cancelado" style={{ fontSize: "12px", width: "34px", textAlign: "center" }}>—</span>
                                                 ) : (
                                                     <MenuAcoes
                                                         rotulo={`Ações do lançamento de ${l.pacientes?.nome || "paciente"}`}

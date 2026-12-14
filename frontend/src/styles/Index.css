@@ -280,41 +280,6 @@ button, input, select, textarea {
 }
 
 /* ---- FINANCEIRO ---- */
-.fin-metricas {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 1rem;
-}
-.fin-metrica {
-    min-width: 0;
-    padding: 22px;
-    background: var(--ThemeColor);
-    border: 1px solid var(--LineColor);
-    border-radius: 14px;
-    box-shadow: var(--shadow-sm);
-}
-.fin-metrica-rotulo {
-    margin: 0 0 0.25rem 0;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--TextColor75);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-.fin-metrica-rotulo span,
-.fin-metrica-valor span {
-    font: inherit;
-    color: inherit;
-}
-.fin-metrica-valor {
-    margin: 0;
-    font-size: 28px;
-    font-weight: 800;
-    font-family: var(--font-secondary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
 .fin-graficos {
     display: flex;
     gap: 1rem;
@@ -365,22 +330,6 @@ button, input, select, textarea {
         display: block;
     }
 
-    /* Os 3 cards numa linha só, compactos (mesmo padrão do estoque). */
-    .fin-metricas {
-        gap: 0.5rem;
-    }
-    .fin-metrica {
-        padding: 12px 10px;
-    }
-    .fin-metrica-rotulo {
-        font-size: 11px;
-        letter-spacing: 0;
-        text-transform: none;
-        line-height: 1.25;
-    }
-    .fin-metrica-valor {
-        font-size: 15px;
-    }
     .fin-graficos {
         flex-direction: column;
     }
@@ -540,5 +489,72 @@ button, input, select, textarea {
     .pv-grid-imagens {
         grid-template-columns: repeat(2, 1fr);
         gap: 0.75rem;
+    }
+}
+
+/* AGENDA DO DIA (recepção) */
+main .camp-clinic.agenda-card {
+    padding: 2.5rem;
+}
+/* Celular: cada consulta numa linha compacta (hora | paciente | ações) */
+.agenda-lista {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--LineColor);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+.agenda-item {
+    display: grid;
+    grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    padding: 0.85rem 0.9rem;
+    border-bottom: 1px solid var(--LineColor);
+    background: var(--ThemeColor);
+}
+.agenda-item:last-child {
+    border-bottom: none;
+}
+.agenda-item .agenda-item-hora {
+    align-self: start;
+    padding-top: 2px;
+    font-family: var(--font-secondary);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--TextColor);
+}
+.agenda-item-texto {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+}
+.agenda-item-texto strong {
+    max-width: 100%;
+    font-size: 14px;
+    color: var(--TextColor);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.agenda-item-texto small {
+    max-width: 100%;
+    margin-bottom: 3px;
+    font-size: 12px;
+    color: var(--TextColor75);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.agenda-item-acoes {
+    display: flex;
+    justify-content: flex-end;
+}
+
+@media (max-width: 768px) {
+    main .camp-clinic.agenda-card {
+        padding: 1.25rem;
     }
 }

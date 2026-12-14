@@ -12,6 +12,7 @@ import { Banner } from "../../../components/feedback/Feedback";
 import PaginaEstoque from "../../../components/estoque/PaginaEstoque";
 import ModalItem from "../../../components/estoque/ModalItem";
 import SeletorAbas from "../../../components/abas/SeletorAbas";
+import CardsMetricas from "../../../components/metricas/CardsMetricas";
 import { useMedia } from "../../../hooks/useMedia";
 import { CLASSE_STATUS, formatQtd } from "../../../components/estoque/estoqueUtils";
 
@@ -172,9 +173,9 @@ export default function Estoque() {
 
     const totalAlertas = itens.filter(precisaRepor).length;
     const metricas = [
-        { rotulo: "Total de itens", valor: itens.length, Icon: Package },
-        { rotulo: "Itens com estoque baixo", valor: totalAlertas, Icon: TriangleAlert, cor: "#C2410C" },
-        { rotulo: "Movimentações no mês", valor: resumo?.movimentacoes_mes, Icon: ArrowLeftRight },
+        { rotulo: "Total de itens", rotuloCurto: "Itens", valor: itens.length, Icon: Package },
+        { rotulo: "Itens com estoque baixo", rotuloCurto: "Estoque baixo", valor: totalAlertas, Icon: TriangleAlert, tom: totalAlertas > 0 ? "alerta" : undefined },
+        { rotulo: "Movimentações no mês", rotuloCurto: "Movimentações", valor: resumo?.movimentacoes_mes, Icon: ArrowLeftRight },
     ];
 
     const modoAbas = useMedia(MEDIA_EMPILHADO);
@@ -209,23 +210,7 @@ export default function Estoque() {
                 <Banner texto="Não foi possível carregar o estoque." onTentarNovamente={carregarItens} />
             )}
 
-            <div className="est-metricas">
-                {metricas.map(m => {
-                    const Icon = m.Icon;
-                    const alerta = m.cor && m.valor > 0;
-                    return (
-                        <div key={m.rotulo} className="est-card est-metrica">
-                            <div className="est-metrica-icone" style={alerta ? { background: "#FFEDD5", color: m.cor } : undefined}>
-                                <Icon size={20} strokeWidth={2} />
-                            </div>
-                            <p className="est-metrica-valor" style={alerta ? { color: m.cor } : undefined}>
-                                {carregando || m.valor === undefined || m.valor === null ? "—" : m.valor}
-                            </p>
-                            <p className="est-metrica-rotulo">{m.rotulo}</p>
-                        </div>
-                    );
-                })}
-            </div>
+            <CardsMetricas carregando={carregando} itens={metricas} />
 
             {modoAbas && (
                 <SeletorAbas

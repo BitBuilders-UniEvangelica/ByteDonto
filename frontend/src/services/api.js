@@ -200,6 +200,18 @@ export async function apiUpdateClinic(token, clinicaId, clinicData) {
     return data;
 }
 
+// Exclui a clínica de vez (com pacientes, agenda, financeiro, estoque e equipe).
+// Devolve { clinica_ativa_id } — a clínica que passou a ser a ativa do dono.
+export async function apiExcluirClinica(token, clinicaId) {
+    const res = await fetch(`${API_URL}/api/clinicas/${clinicaId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Erro ao excluir clínica");
+    return data;
+}
+
 export async function apiAtivarClinica(token, clinicaId) {
     const res = await fetch(`${API_URL}/api/clinicas/${clinicaId}/ativar`, {
         method: "PUT",

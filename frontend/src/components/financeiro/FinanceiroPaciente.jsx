@@ -3,7 +3,8 @@ import { Wallet, CircleCheckBig, Clock, Receipt, Plus, Check } from "lucide-reac
 import { apiGetFinanceiro, apiCriarLancamento, apiAtualizarLancamento } from "../../services/api";
 import { useFeedback } from "../../hooks/useFeedback";
 import { BlocoCarregando, Banner } from "../feedback/Feedback";
-import { formatCurrency, formatDate } from "../../utils/formatters";
+import { formatCurrency, formatCurrencyCurta, formatDate } from "../../utils/formatters";
+import CardsMetricas from "../metricas/CardsMetricas";
 import "../../styles/FinanceiroPaciente.css";
 
 const FORMAS = [
@@ -115,29 +116,18 @@ export default function FinanceiroPaciente({ pacienteId, token }) {
     return (
         <div className="fp">
             {/* RESUMO */}
-            <div className="fp-resumo">
-                <div className="fp-metrica">
-                    <span className="fp-metrica-icone"><Wallet size={18} strokeWidth={2} /></span>
-                    <div>
-                        <p>Total faturado</p>
-                        <strong>{formatCurrency(resumo.total)}</strong>
-                    </div>
-                </div>
-                <div className="fp-metrica sucesso">
-                    <span className="fp-metrica-icone"><CircleCheckBig size={18} strokeWidth={2} /></span>
-                    <div>
-                        <p>Recebido</p>
-                        <strong>{formatCurrency(resumo.pago)}</strong>
-                    </div>
-                </div>
-                <div className="fp-metrica alerta">
-                    <span className="fp-metrica-icone"><Clock size={18} strokeWidth={2} /></span>
-                    <div>
-                        <p>A receber{resumo.qtdPendente ? ` · ${resumo.qtdPendente} ${resumo.qtdPendente === 1 ? "cobrança" : "cobranças"}` : ""}</p>
-                        <strong>{formatCurrency(resumo.pendente)}</strong>
-                    </div>
-                </div>
-            </div>
+            <CardsMetricas
+                carregando={carregando}
+                itens={[
+                    { chave: "total", rotulo: "Total faturado", rotuloCurto: "Faturado", Icon: Wallet,
+                      valor: formatCurrency(resumo.total), valorCurto: formatCurrencyCurta(resumo.total) },
+                    { chave: "pago", rotulo: "Recebido", Icon: CircleCheckBig, tom: "sucesso",
+                      valor: formatCurrency(resumo.pago), valorCurto: formatCurrencyCurta(resumo.pago) },
+                    { chave: "pendente", Icon: Clock, tom: "alerta", rotuloCurto: "A receber",
+                      rotulo: `A receber${resumo.qtdPendente ? ` · ${resumo.qtdPendente} ${resumo.qtdPendente === 1 ? "cobrança" : "cobranças"}` : ""}`,
+                      valor: formatCurrency(resumo.pendente), valorCurto: formatCurrencyCurta(resumo.pendente) },
+                ]}
+            />
 
             <div className="fp-grid">
                 {/* NOVA COBRANÇA */}
