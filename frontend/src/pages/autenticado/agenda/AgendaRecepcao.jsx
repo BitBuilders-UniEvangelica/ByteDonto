@@ -8,9 +8,12 @@ import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import Card from "../../../components/card/CardInfo";
 import { formatCPF, hojeLocal, horaLocal, dataValida, momentoNoPassado } from "../../../utils/formatters";
+import { statusExibido, NA_SALA, MEDIA_CELULAR, hojeISO, filtroDia, rotuloDia, ordenarPorHorario } from "../../../utils/agenda";
+import StatusPill from "../../../components/agenda/StatusPill";
+import NavegadorDia from "../../../components/agenda/NavegadorDia";
 import { useReceptionSidebar } from "../../../hooks/useSidebar";
 import { useRotas } from "../../../hooks/useRotas";
-import { X, Check, Plus, CalendarPlus, UserPlus, Search, CalendarDays, UserCheck, Clock, UserX, Users, ChevronLeft, ChevronRight, Stethoscope, CircleCheckBig, Undo2 } from "lucide-react";
+import { X, Check, CalendarPlus, UserPlus, CalendarDays, UserCheck, Clock, UserX, Users, Stethoscope, CircleCheckBig, Undo2 } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
 import MenuAcoes from "../../../components/menu/MenuAcoes";
@@ -25,81 +28,6 @@ const FORM_INICIAL = {
     data: "",
     hora: "",
     motivo: "",
-};
-
-/* Tokens de cor por status da consulta */
-const STATUS_TOKENS = {
-    "Agendado": { back: "var(--WarningBack)", text: "var(--WarningText)" },
-    "Atrasado": { back: "#FFEDD5", text: "#C2410C" },
-    "Aguardando": { back: "var(--PrimaryColorsBack)", text: "var(--PrimaryColorsTheme)" },
-    "Em Atendimento": { back: "var(--PrimaryColorsTheme)", text: "#FFFFFF" },
-    "Finalizado": { back: "var(--SuccessBack)", text: "var(--SuccessText)" },
-    "Cancelado": { back: "var(--DangerBack)", text: "var(--DangerText)" },
-    "Faltou": { back: "var(--BackColor)", text: "var(--TextColor75)" },
-};
-/* Na agenda o atendimento encerrado aparece como "Concluído". */
-const ROTULO_STATUS = { "Finalizado": "Concluído" };
-
-function StatusPill({ status }) {
-    const tk = STATUS_TOKENS[status] || { back: "var(--BackColor)", text: "var(--TextColor75)" };
-    return (
-        <span style={{ background: tk.back, color: tk.text, padding: '3px 12px', borderRadius: '999px', fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
-            {ROTULO_STATUS[status] || status || "—"}
-        </span>
-    );
-}
-
-/* Agendado que não fez check-in: passou 30 min do horário -> "Atrasado";
-   passou 12 h -> "Faltou". O Atrasado é só exibição (calculado a cada
-   meio minuto); a falta o servidor grava de verdade ao listar a agenda, e a
-   tela já mostra "Faltou" enquanto a próxima recarga não chega. */
-const MINUTOS_ATRASO = 30;
-const HORAS_FALTA = 12;
-
-function statusExibido(c, agoraMs) {
-    const status = c.status || "Agendado";
-    if (status !== "Agendado" || !c.data_agendada) return status;
-    // data_agendada vem sem fuso (horário de parede): new Date() lê como local.
-    const passou = agoraMs - new Date(c.data_agendada).getTime();
-    if (passou > HORAS_FALTA * 60 * 60 * 1000) return "Faltou";
-    if (passou > MINUTOS_ATRASO * 60 * 1000) return "Atrasado";
-    return status;
-}
-
-const NA_SALA = new Set(["Aguardando", "Em Atendimento"]);
-
-/* Em telas de celular (mesmo limite que esconde a barra lateral), a Agenda e
-   a Sala de Espera ficam espremidas lado a lado; então passam a ser exibidas
-   uma por vez, escolhidas pelo seletor "Agenda | Espera". Em telas maiores
-   (computador) os dois quadros continuam lado a lado. */
-const MEDIA_CELULAR = "(max-width: 768px)";
-
-/* "Hoje" pelo calendário local (o UTC já vira o dia seguinte às 21h no Brasil). */
-const hojeISO = hojeLocal;
-/* O servidor devolve só as consultas do dia pedido. */
-const filtroDia = (dia) => ({ data_inicio: dia, data_fim: dia });
-
-/* Soma (ou subtrai) dias a uma data AAAA-MM-DD, pelo calendário local. */
-function somarDias(dia, n) {
-    const [a, m, d] = dia.split("-").map(Number);
-    const dt = new Date(a, m - 1, d + n);
-    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
-}
-
-/* "Hoje", "Amanhã", "Ontem" ou "sexta-feira, 18/12/2026". */
-function rotuloDia(dia) {
-    const hoje = hojeISO();
-    if (dia === hoje) return "Hoje";
-    if (dia === somarDias(hoje, 1)) return "Amanhã";
-    if (dia === somarDias(hoje, -1)) return "Ontem";
-    const [a, m, d] = dia.split("-").map(Number);
-    const semana = new Date(a, m - 1, d).toLocaleDateString("pt-BR", { weekday: "long" });
-    return `${semana}, ${dia.split("-").reverse().join("/")}`;
-}
-
-const estiloBotaoDia = {
-    width: '32px', height: '32px', padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-    background: 'var(--ThemeColor)', color: 'var(--TextColor75)', border: '1px solid var(--LineColor)', borderRadius: '8px', cursor: 'pointer', fontFamily: 'inherit',
 };
 
 /* MAIN COMPONENT */
@@ -278,9 +206,6 @@ function ReceptionDashboard() {
 
     const hoje = hojeISO();
     const ehHoje = diaSelecionado === hoje;
-    const ordenarPorHorario = (lista, dia) => lista
-        .filter(c => c.data_agendada?.startsWith(dia))
-        .sort((a, b) => (a.data_agendada || "").localeCompare(b.data_agendada || ""));
     const consultasDoDia = ordenarPorHorario(ehHoje ? consultasDeHoje : consultas, diaSelecionado);
     // Sala de Espera: quem está em atendimento no topo (destacado); depois a fila
     // de quem aguarda, pela ordem do horário marcado. Quem volta de "Em
@@ -451,25 +376,7 @@ function ReceptionDashboard() {
                             </div>
 
                             {/* CALENDÁRIO: escolhe o dia exibido na agenda */}
-                            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                                <button type="button" onClick={() => setDiaSelecionado(d => somarDias(d, -1))}
-                                    aria-label="Dia anterior" title="Dia anterior" style={estiloBotaoDia}>
-                                    <ChevronLeft size={16} strokeWidth={2} />
-                                </button>
-                                <input type="date" aria-label="Dia da agenda" value={diaSelecionado}
-                                    onChange={e => { if (dataValida(e.target.value)) setDiaSelecionado(e.target.value); }}
-                                    style={{ padding: '6px 10px', border: '1px solid var(--LineColor)', borderRadius: '8px', fontSize: '13px', fontFamily: 'inherit', color: 'var(--TextColor)', background: 'var(--ThemeColor)' }} />
-                                <button type="button" onClick={() => setDiaSelecionado(d => somarDias(d, 1))}
-                                    aria-label="Próximo dia" title="Próximo dia" style={estiloBotaoDia}>
-                                    <ChevronRight size={16} strokeWidth={2} />
-                                </button>
-                                {!ehHoje && (
-                                    <button type="button" onClick={() => setDiaSelecionado(hojeISO())}
-                                        style={{ ...estiloBotaoDia, width: 'auto', padding: '0 12px', fontSize: '13px', fontWeight: 700, color: 'var(--PrimaryColorsTheme)' }}>
-                                        Hoje
-                                    </button>
-                                )}
-                            </div>
+                            <NavegadorDia dia={diaSelecionado} onMudar={setDiaSelecionado} />
                         </div>
                         <p className="text75" style={{ margin: '-0.75rem 0 1.25rem', fontSize: '13px', textTransform: ehHoje ? 'none' : 'capitalize' }}>
                             {ehHoje ? `Hoje, ${hoje.split("-").reverse().join("/")}` : rotuloDia(diaSelecionado)}

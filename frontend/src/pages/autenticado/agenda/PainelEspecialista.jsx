@@ -1,226 +1,144 @@
 /* IMPORTS */
 import { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
-import { apiGetConsultas, apiGetMetricas, apiAtualizarConsulta } from "../../../services/api";
+import { apiGetConsultas, apiAtualizarConsulta } from "../../../services/api";
 import Section from "../../../components/section/SectionAuth";
 import SideBar from "../../../components/bar/SideBar";
 import { useSpecialistSidebar } from "../../../hooks/useSidebar";
-import { CalendarDays, Users, ChevronLeft, ChevronRight } from "lucide-react";
+import { useRotas } from "../../../hooks/useRotas";
+import { CalendarDays, Users, Clock, Stethoscope, CircleCheckBig, FileText } from "lucide-react";
 import { useFeedback } from "../../../hooks/useFeedback";
 import { Banner, BlocoCarregando } from "../../../components/feedback/Feedback";
-import "../../../styles/clinic.css";
-import "../../../styles/Forms.css";
+import MenuAcoes from "../../../components/menu/MenuAcoes";
+import SeletorAbas from "../../../components/abas/SeletorAbas";
+import CardsMetricas from "../../../components/metricas/CardsMetricas";
+import ModalEstoque from "../../../components/estoque/ModalEstoque";
+import StatusPill from "../../../components/agenda/StatusPill";
+import NavegadorDia from "../../../components/agenda/NavegadorDia";
+import { useMedia } from "../../../hooks/useMedia";
+import { statusExibido, NA_SALA, MEDIA_CELULAR, hojeISO, filtroDia, rotuloDia, ordenarPorHorario } from "../../../utils/agenda";
+import "../../../styles/Estoque.css";
 
-/* ---- helpers de data ---- */
-function getMondayOfWeek(date) {
-    const d = new Date(date);
-    const day = d.getDay(); // 0=Dom
-    const diff = day === 0 ? -6 : 1 - day;
-    d.setDate(d.getDate() + diff);
-    d.setHours(0, 0, 0, 0);
-    return d;
-}
+/* Painel do especialista: mesmo desenho do painel da recepção/dono (cards de
+   números, Agenda + Sala de Espera lado a lado, seletor de abas no celular),
+   mas só com as consultas DELE e as ações do dentista: chamar o paciente da
+   sala, encerrar o atendimento (com a evolução no prontuário) e abrir o
+   prontuário. Check-in, falta e cancelamento ficam com a recepção. */
 
-function isSameDay(a, b) {
-    return (
-        a.getFullYear() === b.getFullYear() &&
-        a.getMonth() === b.getMonth() &&
-        a.getDate() === b.getDate()
-    );
-}
+const PODE_ENCERRAR = new Set(["Agendado", "Aguardando", "Em Atendimento"]);
 
-function getHourFromISO(iso) {
-    if (!iso) return -1;
-    const d = new Date(iso);
-    return d.getHours();
-}
-
-const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-const HORAS = Array.from({ length: 14 }, (_, i) => i + 7); // 07 .. 20
-
-const STATUS_BADGE = {
-    Agendado: { bg: "var(--PrimaryColorsBack)", color: "var(--PrimaryColorsTheme)" },
-    Aguardando: { bg: "var(--WarningBack)", color: "var(--WarningText)" },
-    "Em Atendimento": { bg: "var(--PrimaryColorsTheme)", color: "#FFFFFF" },
-    Finalizado: { bg: "var(--SuccessBack)", color: "var(--SuccessText)" },
-    Cancelado: { bg: "var(--DangerBack)", color: "var(--DangerText)" },
-    Faltou: { bg: "var(--BackColor)", color: "var(--TextColor75)" },
+const estiloBotaoCartao = {
+    display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 12px', minHeight: 0,
+    borderRadius: '8px', fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
 };
 
-/* ---- CALENDAR WEEK COMPONENT ---- */
-function CalendarWeek({ consultas, semanaBase, onMudarSemana }) {
-    const dias = Array.from({ length: 7 }, (_, i) => {
-        const d = new Date(semanaBase);
-        d.setDate(semanaBase.getDate() + i);
-        return d;
-    });
-
-    const consultasDoDia = (dia) =>
-        consultas.filter(c => {
-            const d = new Date(c.data_agendada);
-            return d.toDateString() === dia.toDateString();
-        });
-
-    const STATUS_COR = {
-        Agendado: { bg: "var(--PrimaryColorsBack)", color: "var(--PrimaryColorsTheme)" },
-        Finalizado: { bg: "var(--SuccessBack)", color: "var(--SuccessText)" },
-        Cancelado: { bg: "var(--DangerBack)", color: "var(--DangerText)" },
-        Faltou: { bg: "var(--BackColor)", color: "var(--TextColor75)" },
-    };
-
-    const NOMES_DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
-
-    return (
-        <div style={{ background: "var(--ThemeColor)", borderRadius: "var(--radius-lg)", border: "1px solid var(--LineColor)", padding: "1.5rem", marginBottom: "0.5rem", boxShadow: "var(--shadow-sm)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-                <h3 style={{ margin: 0, color: "var(--TextColor)", fontSize: "16px", fontWeight: 700, display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <CalendarDays size={18} strokeWidth={2} /> Visão Semanal
-                </h3>
-                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                    <button
-                        aria-label="Semana anterior"
-                        onClick={() => onMudarSemana(-7)}
-                        style={{ background: "var(--BackColor)", border: "1px solid var(--LineColor)", borderRadius: "var(--radius-sm)", padding: "6px 8px", cursor: "pointer", color: "var(--TextColor75)", display: "flex", alignItems: "center" }}
-                    >
-                        <ChevronLeft size={18} strokeWidth={2} />
-                    </button>
-                    <span style={{ fontSize: "13px", color: "var(--TextColor75)", fontWeight: 600 }}>
-                        {dias[0].toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })}
-                        {" — "}
-                        {dias[6].toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })}
-                    </span>
-                    <button
-                        aria-label="Próxima semana"
-                        onClick={() => onMudarSemana(7)}
-                        style={{ background: "var(--BackColor)", border: "1px solid var(--LineColor)", borderRadius: "var(--radius-sm)", padding: "6px 8px", cursor: "pointer", color: "var(--TextColor75)", display: "flex", alignItems: "center" }}
-                    >
-                        <ChevronRight size={18} strokeWidth={2} />
-                    </button>
-                </div>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "6px" }}>
-                {dias.map((dia, i) => {
-                    const consultasDia = consultasDoDia(dia);
-                    const hoje = new Date().toDateString() === dia.toDateString();
-                    return (
-                        <div
-                            key={i}
-                            style={{
-                                minHeight: "90px",
-                                borderRadius: "var(--radius-md)",
-                                border: `1px solid ${hoje ? "var(--PrimaryColorsTheme)" : "var(--LineColor)"}`,
-                                padding: "8px",
-                                background: hoje ? "var(--PrimaryColorsBack)" : "var(--ThemeColor)",
-                            }}
-                        >
-                            <p style={{ margin: "0 0 6px 0", fontSize: "11px", fontWeight: 700, color: hoje ? "var(--PrimaryColorsTheme)" : "var(--TextColor75)", textAlign: "center" }}>
-                                {NOMES_DIAS[dia.getDay()]}
-                                <br />
-                                <span style={{ fontSize: "16px", color: hoje ? "var(--PrimaryColorsTheme)" : "var(--TextColor)" }}>
-                                    {dia.getDate()}
-                                </span>
-                            </p>
-                            {consultasDia.slice(0, 3).map((c, j) => {
-                                const cor = STATUS_COR[c.status] || STATUS_COR["Agendado"];
-                                return (
-                                <div
-                                    key={j}
-                                    style={{
-                                        fontSize: "10px",
-                                        fontWeight: 600,
-                                        background: cor.bg,
-                                        color: cor.color,
-                                        borderRadius: "999px",
-                                        padding: "2px 8px",
-                                        marginBottom: "3px",
-                                        overflow: "hidden",
-                                        whiteSpace: "nowrap",
-                                        textOverflow: "ellipsis",
-                                    }}
-                                >
-                                    {new Date(c.data_agendada).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}{" "}
-                                    {c.pacientes?.nome?.split(" ")[0] || "—"}
-                                </div>
-                                );
-                            })}
-                            {consultasDia.length > 3 && (
-                                <p style={{ fontSize: "10px", color: "var(--TextColor75)", margin: "2px 0 0 0" }}>
-                                    +{consultasDia.length - 3}
-                                </p>
-                            )}
-                        </div>
-                    );
-                })}
-            </div>
-        </div>
-    );
-}
-
-/* ---- MAIN COMPONENT ---- */
+/* MAIN COMPONENT */
 function SpecialistDashboard() {
-    const { token } = useAuth();
-
-    /* sidebar */
+    const { token, user } = useAuth();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const { rota } = useRotas();
     const opc_bar = useSpecialistSidebar("agenda");
-
-    /* semana */
-    const monday = getMondayOfWeek(new Date());
-    const weekDates = DIAS_SEMANA.map((label, i) => {
-        const d = new Date(monday);
-        d.setDate(monday.getDate() + i);
-        return { label, date: d };
-    });
-
-    const [dataSelecionada, setDataSelecionada] = useState(new Date());
-    const [consultas, setConsultas] = useState([]);
-    const [loadingConsultas, setLoadingConsultas] = useState(false);
-    const [erroCarregar, setErroCarregar] = useState(false);
     const { toast, erroCampo, erroDoServidor } = useFeedback();
-    const [metricas, setMetricas] = useState(null);
-    const [semanaBase, setSemanaBase] = useState(() => {
-        const d = new Date();
-        d.setDate(d.getDate() - d.getDay()); // inicio da semana (domingo)
-        d.setHours(0, 0, 0, 0);
-        return d;
-    });
 
-    /* modal encerrar */
-    const [showEncerrar, setShowEncerrar] = useState(false);
-    const [activePatient, setActivePatient] = useState("");
+    // Agenda do dia escolhido no calendário; a Sala de Espera é sempre de hoje.
+    const [diaSelecionado, setDiaSelecionado] = useState(hojeISO);
+    const [consultas, setConsultas] = useState([]);
+    const [consultasDeHoje, setConsultasDeHoje] = useState([]);
+    const [carregandoDia, setCarregandoDia] = useState(false);
+    const [carregando, setCarregando] = useState(true);
+    const [erroCarregar, setErroCarregar] = useState(false);
+    const [atualizandoId, setAtualizandoId] = useState(null);
+    const [agoraMs, setAgoraMs] = useState(() => Date.now());
+
+    // Seletor Agenda | Espera (só no celular)
+    const modoAbas = useMedia(MEDIA_CELULAR);
+    const [abaAtiva, setAbaAtiva] = useState("agenda");
+    const mostrarAgenda = !modoAbas || abaAtiva === "agenda";
+    const mostrarEspera = !modoAbas || abaAtiva === "espera";
+
+    // Modal "Encerrar atendimento"
     const [consultaAtiva, setConsultaAtiva] = useState(null);
     const [procedimentos, setProcedimentos] = useState("");
     const [evolucao, setEvolucao] = useState("");
     const [salvandoEncerrar, setSalvandoEncerrar] = useState(false);
 
-    /* fetch consultas quando data muda */
-    const carregarConsultas = () => {
+    // Só as consultas em que ele é o profissional responsável.
+    const minhas = (lista) => lista.filter(c => c.dentista_id === user?.id);
+
+    // Entrar pelo menu lateral (mesmo já estando aqui) volta o calendário para hoje.
+    useEffect(() => { setDiaSelecionado(hojeISO()); }, [location.key]);
+
+    function carregar() {
         if (!token) return;
-        setLoadingConsultas(true);
+        setCarregando(true);
         setErroCarregar(false);
-        apiGetConsultas(token)
-            .then(data => setConsultas(Array.isArray(data) ? data : []))
-            .catch(err => {
-                console.error("Erro ao carregar consultas", err);
-                setErroCarregar(true);
-            })
-            .finally(() => setLoadingConsultas(false));
-    };
-
-    useEffect(() => {
-        carregarConsultas();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [token, dataSelecionada]);
-
-    /* abrir modal de encerramento */
-    function abrirEncerrar(consulta) {
-        setConsultaAtiva(consulta);
-        setActivePatient(consulta.pacientes?.nome || consulta.paciente?.nome || "Paciente");
-        setProcedimentos(consulta.procedimentos_descritos || "");
-        setEvolucao(consulta.evolucao_clinica || "");
-        setShowEncerrar(true);
+        apiGetConsultas(token, filtroDia(hojeISO()))
+            .then(c => setConsultasDeHoje(Array.isArray(c) ? c : []))
+            .catch(() => setErroCarregar(true))
+            .finally(() => setCarregando(false));
     }
 
-    /* salvar encerramento */
+    useEffect(carregar, [token]);
+
+    // A cada 30 s atualiza o relógio; a cada minuto busca a agenda de novo
+    // (pega check-ins feitos pela recepção em outro computador).
+    useEffect(() => {
+        let tique = 0;
+        const id = setInterval(() => {
+            setAgoraMs(Date.now());
+            tique += 1;
+            if (tique % 2 === 0) recarregarConsultas();
+        }, 30 * 1000);
+        return () => clearInterval(id);
+    }, [token, diaSelecionado]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Consultas do dia selecionado (hoje reaproveita a lista da Sala de Espera).
+    useEffect(() => {
+        if (diaSelecionado === hojeISO()) return;
+        let ativo = true;
+        setCarregandoDia(true);
+        apiGetConsultas(token, filtroDia(diaSelecionado))
+            .then(c => { if (ativo) setConsultas(Array.isArray(c) ? c : []); })
+            .catch(() => { if (ativo) { setConsultas([]); toast({ tipo: "erro", titulo: "Não foi possível carregar a agenda do dia" }); } })
+            .finally(() => { if (ativo) setCarregandoDia(false); });
+        return () => { ativo = false; };
+    }, [token, diaSelecionado]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    async function recarregarConsultas() {
+        try {
+            const hoje = hojeISO();
+            const [deHoje, doDia] = await Promise.all([
+                apiGetConsultas(token, filtroDia(hoje)),
+                diaSelecionado === hoje ? null : apiGetConsultas(token, filtroDia(diaSelecionado)),
+            ]);
+            setConsultasDeHoje(deHoje);
+            if (doDia) setConsultas(doDia);
+        } catch {
+            /* mantém a lista atual se a recarga falhar */
+        }
+    }
+
+    async function chamarPaciente(c) {
+        setAtualizandoId(c.id);
+        try {
+            await apiAtualizarConsulta(token, c.id, { status: "Em Atendimento" });
+            await recarregarConsultas();
+            toast({ tipo: "sucesso", titulo: "Atendimento iniciado", mensagem: `${c.pacientes?.nome || "O paciente"} está em atendimento.` });
+        } catch (err) {
+            toast({ tipo: "erro", titulo: "Não foi possível iniciar o atendimento", mensagem: err.message });
+        } finally {
+            setAtualizandoId(null);
+        }
+    }
+
+    function abrirEncerrar(c) {
+        setConsultaAtiva(c);
+        setProcedimentos(c.procedimentos_descritos || "");
+        setEvolucao(c.evolucao_clinica || "");
+    }
+
     async function salvarEncerramento() {
         if (!consultaAtiva) return;
         const faltando = [!procedimentos.trim() && "enc-procedimentos", !evolucao.trim() && "enc-evolucao"].filter(Boolean);
@@ -228,6 +146,7 @@ function SpecialistDashboard() {
             erroCampo(faltando, "Preencha os procedimentos realizados e a evolução clínica para encerrar o atendimento.", "Campos obrigatórios");
             return;
         }
+        const nome = consultaAtiva.pacientes?.nome || "o paciente";
         setSalvandoEncerrar(true);
         try {
             await apiAtualizarConsulta(token, consultaAtiva.id, {
@@ -235,42 +154,63 @@ function SpecialistDashboard() {
                 evolucao_clinica: evolucao,
                 status: "Finalizado",
             });
-            setShowEncerrar(false);
             setConsultaAtiva(null);
-            carregarConsultas();
-            toast({ tipo: "sucesso", titulo: "Atendimento encerrado", mensagem: `A evolução de ${activePatient} foi salva no prontuário.` });
+            await recarregarConsultas();
+            toast({ tipo: "sucesso", titulo: "Atendimento encerrado", mensagem: `A evolução de ${nome} foi salva no prontuário.` });
         } catch (err) {
-            console.error("Erro ao encerrar consulta", err);
             erroDoServidor(err.message || "Não foi possível salvar o atendimento.", { "enc-evolucao": /evolu/i, "enc-procedimentos": /procedimento/i }, "Não foi possível encerrar o atendimento");
         } finally {
             setSalvandoEncerrar(false);
         }
     }
 
-    /* fetch métricas uma vez */
-    useEffect(() => {
-        if (!token) return;
-        apiGetMetricas(token)
-            .then(data => setMetricas(data))
-            .catch(err => console.error("Erro ao carregar métricas", err));
-    }, [token]);
+    const abrirProntuario = (c) => navigate(rota(`patient/record?id=${c.paciente_id}`));
 
-    /* filtrar consultas pelo dia selecionado */
-    const consultasDoDia = consultas.filter(c => {
-        if (!c.data_agendada) return false;
-        const d = new Date(c.data_agendada);
-        return isSameDay(d, dataSelecionada);
-    });
+    const hoje = hojeISO();
+    const ehHoje = diaSelecionado === hoje;
+    const minhasDeHoje = ordenarPorHorario(minhas(consultasDeHoje), hoje);
+    const consultasDoDia = ehHoje ? minhasDeHoje : ordenarPorHorario(minhas(consultas), diaSelecionado);
+    const emAtendimento = minhasDeHoje.filter(c => c.status === "Em Atendimento");
+    const aguardando = minhasDeHoje.filter(c => c.status === "Aguardando");
+    const salaDeEspera = [...emAtendimento, ...aguardando];
+    const carregandoAgenda = carregando || (!ehHoje && carregandoDia);
 
-    /* mapear consulta por hora */
-    function consultaNoSlot(hora) {
-        return consultasDoDia.find(c => getHourFromISO(c.data_agendada) === hora) || null;
+    const ativasHoje = minhasDeHoje.filter(c => c.status !== "Cancelado");
+    const concluidasHoje = minhasDeHoje.filter(c => c.status === "Finalizado").length;
+    const restantesHoje = minhasDeHoje.filter(c => c.status === "Agendado" || NA_SALA.has(c.status)).length;
+
+    const itensMetricas = [
+        { chave: "hoje", rotulo: "Minhas consultas hoje", rotuloCurto: "Hoje", Icon: CalendarDays, valor: ativasHoje.length },
+        { chave: "espera", rotulo: "Na sala de espera", rotuloCurto: "Na espera", Icon: Users, valor: aguardando.length, tom: aguardando.length > 0 ? "alerta" : undefined },
+        { chave: "concluidas", rotulo: "Concluídas hoje", rotuloCurto: "Concluídas", Icon: CircleCheckBig, valor: concluidasHoje, tom: "sucesso" },
+        { chave: "restantes", rotulo: "Ainda a atender", rotuloCurto: "A atender", Icon: Clock, valor: restantesHoje },
+    ];
+
+    function acoesDa(c) {
+        const exibido = statusExibido(c, agoraMs);
+        const status = c.status || "Agendado";
+        const ocupado = atualizandoId === c.id;
+        const podeChamar = ehHoje && status === "Aguardando";
+        const podeEncerrar = PODE_ENCERRAR.has(status) && diaSelecionado <= hoje && exibido !== "Faltou";
+        return (
+            <MenuAcoes
+                rotulo={`Ações da consulta de ${c.pacientes?.nome || "paciente"}`}
+                itens={[
+                    podeChamar && {
+                        label: "Iniciar atendimento", Icon: Stethoscope, cor: "var(--PrimaryColorsTheme)",
+                        disabled: ocupado, onClick: () => chamarPaciente(c),
+                    },
+                    podeEncerrar && {
+                        label: "Encerrar atendimento", Icon: CircleCheckBig, cor: "var(--SuccessText)",
+                        disabled: ocupado, onClick: () => abrirEncerrar(c),
+                    },
+                    c.paciente_id && { label: "Abrir prontuário", Icon: FileText, onClick: () => abrirProntuario(c) },
+                ].filter(Boolean)}
+            />
+        );
     }
 
-    /* formatar data legível */
-    const dataFormatada = dataSelecionada.toLocaleDateString("pt-BR", {
-        weekday: "long", day: "numeric", month: "long",
-    });
+    const primeiroNome = (user?.perfil?.nome || user?.nome || "").split(" ")[0];
 
     return (
         <>
@@ -279,211 +219,219 @@ function SpecialistDashboard() {
 
             <main className="mainBar specialist" style={{ position: "relative" }}>
 
-                {/* ---- MODAL ENCERRAR ATENDIMENTO ---- */}
-                {showEncerrar && (
-                    <div className="modal-overlay">
-                        <div className="modal-caixa" style={{ background: "var(--ThemeColor)", padding: "2.5rem", borderRadius: "var(--radius-lg)", width: "100%", maxWidth: "600px", boxShadow: "var(--shadow-md)", animation: "fadeIn 0.2s", border: "1px solid var(--LineColor)" }}>
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "2rem" }}>
-                                <div>
-                                    <span className="ui-label" style={{ background: "var(--PrimaryColorsBack)", color: "var(--PrimaryColorsTheme)", padding: "6px 12px", borderRadius: "var(--radius-sm)", marginBottom: "12px", display: "inline-block" }}>ENCERRAR CONSULTA</span>
-                                    <h2 className="section" style={{ color: "var(--TextColor)", margin: "8px 0 0 0", fontSize: "24px" }}>Resumo do Atendimento</h2>
-                                    <p style={{ color: "var(--TextColor75)", margin: "8px 0 0 0" }}>Paciente: <strong style={{ color: "var(--PrimaryColorsTheme)" }}>{activePatient}</strong></p>
-                                    {consultaAtiva?.queixa_principal && (
-                                        <p style={{ color: "var(--TextColor75)", margin: "6px 0 0 0", fontSize: "14px" }}>
-                                            Queixa principal: <strong>{consultaAtiva.queixa_principal}</strong>
-                                        </p>
-                                    )}
-                                </div>
+                {/* ---------- MODAL ENCERRAR ATENDIMENTO ---------- */}
+                {consultaAtiva && (
+                    <ModalEstoque
+                        titulo="Encerrar atendimento"
+                        subtitulo={`Paciente: ${consultaAtiva.pacientes?.nome || "—"}${consultaAtiva.queixa_principal ? ` · Queixa: ${consultaAtiva.queixa_principal}` : ""}`}
+                        onCancelar={() => setConsultaAtiva(null)}
+                        onSalvar={salvarEncerramento}
+                        textoSalvar="Salvar no Prontuário"
+                        salvando={salvandoEncerrar}
+                        largura={620}
+                    >
+                        <div className="est-form-grid">
+                            <div className="field inteiro">
+                                <label htmlFor="enc-procedimentos">Procedimentos realizados *</label>
+                                <input
+                                    id="enc-procedimentos"
+                                    placeholder="Ex.: Avaliação de rotina, limpeza (profilaxia)..."
+                                    value={procedimentos}
+                                    onChange={e => setProcedimentos(e.target.value)}
+                                />
                             </div>
-
-                            <div className="forms-section" style={{ padding: 0 }}>
-                                <div className="field" style={{ marginBottom: "1rem" }}>
-                                    <label htmlFor="enc-procedimentos">Procedimentos Realizados Hoje *</label>
-                                    <input
-                                        id="enc-procedimentos" required
-                                        type="text"
-                                        placeholder="Ex: Avaliação de Rotina, Limpeza (Profilaxia)..."
-                                        style={{ width: "100%" }}
-                                        value={procedimentos}
-                                        onChange={(e) => setProcedimentos(e.target.value)}
-                                    />
-                                </div>
-                                <div className="field" style={{ marginBottom: 0 }}>
-                                    <label htmlFor="enc-evolucao">Evolução Clínica (Anotações do Prontuário Central) *</label>
-                                    <textarea
-                                        id="enc-evolucao" required
-                                        rows="3"
-                                        placeholder="Descreva tecnicamente o que foi feito, materiais usados e observações médicas..."
-                                        style={{ width: "100%" }}
-                                        value={evolucao}
-                                        onChange={(e) => setEvolucao(e.target.value)}
-                                    ></textarea>
-                                </div>
-                            </div>
-
-                            <div style={{ display: "flex", justifyContent: "flex-end", gap: "1rem", borderTop: "1px solid var(--LineColor)", paddingTop: "1.5rem", marginTop: "2rem" }}>
-                                <button onClick={() => setShowEncerrar(false)} className="submit" style={{ padding: "14px 24px", background: "var(--BackColor)", color: "var(--TextColor)", boxShadow: "none" }}>Continuar Atendendo</button>
-                                <button
-                                    className="submit"
-                                    onClick={salvarEncerramento}
-                                    disabled={salvandoEncerrar}
-                                    style={{ padding: "14px 40px", background: "var(--PrimaryColorsTheme)", boxShadow: "none", opacity: salvandoEncerrar ? 0.7 : 1 }}
-                                >
-                                    {salvandoEncerrar ? "Salvando..." : "Salvar no Prontuário"}
-                                </button>
+                            <div className="field inteiro">
+                                <label htmlFor="enc-evolucao">Evolução clínica *</label>
+                                <textarea
+                                    id="enc-evolucao"
+                                    rows="4"
+                                    placeholder="Descreva o que foi feito, materiais usados e observações clínicas..."
+                                    value={evolucao}
+                                    onChange={e => setEvolucao(e.target.value)}
+                                />
                             </div>
                         </div>
-                    </div>
+                    </ModalEstoque>
                 )}
-                {/* ------------------------------------ */}
 
-                {/* ---- HEADER ---- */}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginBottom: "0.5rem" }}>
+                <div className="page-header" style={{ marginBottom: "2rem" }}>
                     <div>
-                        <h1 style={{ margin: "0 0 0.5rem 0", color: "var(--PrimaryColorsTheme)", fontSize: "28px" }}>Painel do Especialista</h1>
-                        <p className="text75">Bem-vindo(a) ao seu consultório virtual. Confira sua agenda de hoje.</p>
+                        <h1 style={{ margin: '0 0 0.5rem 0', color: 'var(--PrimaryColorsTheme)', fontSize: '28px' }}>
+                            {primeiroNome ? `Olá, ${primeiroNome}` : "Painel do Especialista"}
+                        </h1>
+                        <p className="text75 page-header-desc">Acompanhe sua agenda, chame os pacientes da sala de espera e registre os atendimentos.</p>
                     </div>
                 </div>
 
                 {erroCarregar && (
                     <Banner
                         texto="Não foi possível carregar a agenda. Verifique sua conexão com a internet."
-                        onTentarNovamente={carregarConsultas}
+                        onTentarNovamente={carregar}
                     />
                 )}
 
-                {/* ---- MÉTRICAS RÁPIDAS ---- */}
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "1rem", marginBottom: "0.5rem" }}>
-                    <div style={{ background: "var(--ThemeColor)", borderRadius: "var(--radius-lg)", border: "1px solid var(--LineColor)", padding: "1.5rem", boxShadow: "var(--shadow-sm)", display: "flex", alignItems: "center", gap: "1rem" }}>
-                        <div style={{ width: "48px", height: "48px", borderRadius: "var(--radius-md)", background: "var(--PrimaryColorsBack)", color: "var(--PrimaryColorsTheme)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                            <CalendarDays size={22} strokeWidth={2} />
-                        </div>
-                        <div>
-                            <p style={{ margin: "0 0 0.25rem 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Consultas Hoje</p>
-                            <p style={{ margin: 0, fontSize: "32px", fontWeight: 800, color: "var(--PrimaryColorsTheme)", fontFamily: "var(--font-secondary)" }}>
-                                {metricas ? metricas.consultas_hoje ?? "—" : "—"}
-                            </p>
-                        </div>
-                    </div>
-                    <div style={{ background: "var(--ThemeColor)", borderRadius: "var(--radius-lg)", border: "1px solid var(--LineColor)", padding: "1.5rem", boxShadow: "var(--shadow-sm)", display: "flex", alignItems: "center", gap: "1rem" }}>
-                        <div style={{ width: "48px", height: "48px", borderRadius: "var(--radius-md)", background: "var(--PrimaryColorsBack)", color: "var(--PrimaryColorsTheme)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                            <Users size={22} strokeWidth={2} />
-                        </div>
-                        <div>
-                            <p style={{ margin: "0 0 0.25rem 0", fontSize: "13px", fontWeight: 700, color: "var(--TextColor75)", textTransform: "uppercase", letterSpacing: "0.05em" }}>Total de Pacientes</p>
-                            <p style={{ margin: 0, fontSize: "32px", fontWeight: 800, color: "var(--PrimaryColorsTheme)", fontFamily: "var(--font-secondary)" }}>
-                                {metricas ? metricas.total_pacientes ?? "—" : "—"}
-                            </p>
-                        </div>
-                    </div>
+                <div style={{ marginBottom: "2rem" }}>
+                    <CardsMetricas carregando={carregando} itens={itensMetricas} />
                 </div>
 
-                {/* ---- CALENDARIO SEMANAL ---- */}
-                <CalendarWeek
-                    consultas={consultas}
-                    semanaBase={semanaBase}
-                    onMudarSemana={(dias) =>
-                        setSemanaBase(prev => {
-                            const d = new Date(prev);
-                            d.setDate(d.getDate() + dias);
-                            return d;
-                        })
-                    }
-                />
-
-                {/* ---- SELETOR DE SEMANA ---- */}
-                <div className="camp-clinic camp-view" style={{ marginBottom: "0.5rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <h2 style={{ margin: 0 }}>Semana Atual</h2>
-                        <span style={{ fontSize: "14px", color: "var(--TextColor75)", fontWeight: 600 }}>
-                            {monday.toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}
-                        </span>
+                {/* SELETOR AGENDA | ESPERA */}
+                {modoAbas && (
+                    <div style={{ marginBottom: '1rem' }}>
+                        <SeletorAbas
+                            rotulo="Alternar entre agenda e sala de espera"
+                            ativa={abaAtiva}
+                            onMudar={setAbaAtiva}
+                            abas={[
+                                { id: "agenda", label: "Agenda", Icon: CalendarDays, total: consultasDoDia.length },
+                                { id: "espera", label: "Espera", Icon: Users, total: salaDeEspera.length },
+                            ]}
+                        />
                     </div>
+                )}
 
-                    <div className="calendar-strip" style={{ marginBottom: 0, paddingBottom: "0.5rem" }}>
-                        {weekDates.map(({ label, date }) => (
-                            <div
-                                key={label}
-                                className={`calendar-day ${isSameDay(date, dataSelecionada) ? "active" : ""}`}
-                                onClick={() => setDataSelecionada(new Date(date))}
-                            >
-                                <p>{label}</p>
-                                <h3>{date.getDate()}</h3>
+                <div style={{ display: 'grid', gridTemplateColumns: modoAbas ? '1fr' : '2fr 1fr', gap: '2rem' }}>
+                    {/* MINHA AGENDA */}
+                    {mostrarAgenda && (
+                    <div className="camp-clinic agenda-card">
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: '0.6rem' }}>
+                                <CalendarDays size={20} strokeWidth={2} style={{ color: 'var(--PrimaryColorsTheme)' }} />
+                                <h2 style={{ margin: 0 }}>Minha Agenda</h2>
+                                <span style={{ background: 'var(--PrimaryColorsBack)', color: 'var(--PrimaryColorsTheme)', padding: '2px 10px', borderRadius: '999px', fontWeight: 700, fontSize: '13px' }}>{consultasDoDia.length}</span>
                             </div>
-                        ))}
-                    </div>
-                </div>
+                            <NavegadorDia dia={diaSelecionado} onMudar={setDiaSelecionado} />
+                        </div>
+                        <p className="text75" style={{ margin: '-0.75rem 0 1.25rem', fontSize: '13px', textTransform: ehHoje ? 'none' : 'capitalize' }}>
+                            {ehHoje ? `Hoje, ${hoje.split("-").reverse().join("/")}` : rotuloDia(diaSelecionado)}
+                        </p>
 
-                {/* ---- GRADE DE HORÁRIOS ---- */}
-                <div className="camp-clinic" style={{ padding: "2.5rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.5rem" }}>
-                        <h2 style={{ margin: 0 }}>Agenda de Hoje</h2>
-                        <span style={{ background: "var(--PrimaryColorsBack)", color: "var(--PrimaryColorsTheme)", padding: "6px 14px", borderRadius: "999px", fontSize: "13px", fontWeight: 700, textTransform: "capitalize" }}>
-                            {dataFormatada}
-                        </span>
-                    </div>
-
-                    {loadingConsultas ? (
-                        <BlocoCarregando texto="Carregando agenda..." />
-                    ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                            {HORAS.map(hora => {
-                                const consulta = consultaNoSlot(hora);
-                                const badge = consulta ? (STATUS_BADGE[consulta.status] || STATUS_BADGE["Agendado"]) : null;
-                                return (
-                                    <div
-                                        key={hora}
-                                        style={{
-                                            display: "grid",
-                                            gridTemplateColumns: "80px 1fr",
-                                            gap: "1rem",
-                                            alignItems: "center",
-                                            minHeight: "64px",
-                                            borderRadius: "12px",
-                                            padding: "0.5rem 0",
-                                            borderBottom: "1px solid var(--LineColor)",
-                                        }}
-                                    >
-                                        {/* horário */}
-                                        <span style={{ fontFamily: "var(--font-secondary)", fontWeight: 600, fontSize: "15px", color: "var(--TextColor75)", textAlign: "right", paddingRight: "1rem" }}>
-                                            {String(hora).padStart(2, "0")}:00
-                                        </span>
-
-                                        {/* slot */}
-                                        {consulta ? (
-                                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--PrimaryColorsBack)", border: "1px solid var(--LineColor)", borderRadius: "var(--radius-md)", padding: "0.75rem 1.25rem" }}>
-                                                <div>
-                                                    <p style={{ margin: 0, fontWeight: 700, color: "var(--TextColor)", fontSize: "15px" }}>
-                                                        {consulta.pacientes?.nome || consulta.paciente?.nome || "Paciente"}
-                                                    </p>
-                                                    <p style={{ margin: "2px 0 0 0", fontSize: "13px", color: "var(--TextColor75)" }}>
-                                                        {consulta.tipo_atendimento || "Atendimento"}
-                                                    </p>
+                        {carregandoAgenda ? (
+                            <BlocoCarregando texto="Carregando agenda..." />
+                        ) : consultasDoDia.length === 0 ? (
+                            <p className="text75" style={{ textAlign: 'center', padding: '2rem' }}>
+                                {ehHoje ? "Você não tem consultas hoje." : "Você não tem consultas neste dia."}
+                            </p>
+                        ) : (
+                            <div className={modoAbas ? "agenda-lista" : "table"}>
+                                {!modoAbas && (
+                                <div className="table-header" style={{ gridTemplateColumns: '0.7fr 1.8fr 1.3fr 1.1fr 0.5fr' }}>
+                                    <p className="text75">Horário</p>
+                                    <p className="text75">Paciente</p>
+                                    <p className="text75">Tipo</p>
+                                    <p className="text75">Status</p>
+                                    <p className="text75" style={{ textAlign: 'right' }}>Ações</p>
+                                </div>
+                                )}
+                                <div className={modoAbas ? undefined : "table-body"}>
+                                    {consultasDoDia.map(c => {
+                                        const exibido = statusExibido(c, agoraMs);
+                                        if (modoAbas) {
+                                            return (
+                                                <div key={c.id} className="agenda-item">
+                                                    <span className="agenda-item-hora">{c.data_agendada?.slice(11, 16) || "—"}</span>
+                                                    <div className="agenda-item-texto">
+                                                        <strong>{c.pacientes?.nome || "—"}</strong>
+                                                        <small>{[c.tipo_atendimento, c.queixa_principal].filter(Boolean).join(" · ") || "Atendimento"}</small>
+                                                        <StatusPill status={exibido} />
+                                                    </div>
+                                                    <div className="agenda-item-acoes">{acoesDa(c)}</div>
                                                 </div>
-                                                <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                                                    <span style={{ background: badge.bg, color: badge.color, padding: "4px 10px", borderRadius: "999px", fontSize: "12px", fontWeight: 700 }}>
-                                                        {consulta.status || "Agendado"}
-                                                    </span>
-                                                    {["Agendado", "Aguardando", "Em Atendimento"].includes(consulta.status || "Agendado") && (
-                                                        <button
-                                                            onClick={() => abrirEncerrar(consulta)}
-                                                            className="submit"
-                                                            style={{ padding: "6px 14px", fontSize: "13px", borderRadius: "var(--radius-sm)", background: "var(--PrimaryColorsTheme)", boxShadow: "none" }}
-                                                        >
-                                                            Encerrar
-                                                        </button>
+                                            );
+                                        }
+                                        return (
+                                            <div key={c.id} className="table-row" style={{ gridTemplateColumns: '0.7fr 1.8fr 1.3fr 1.1fr 0.5fr', alignItems: 'center' }}>
+                                                <p style={{ fontWeight: 600 }}>{c.data_agendada?.slice(11, 16) || "—"}</p>
+                                                <div style={{ minWidth: 0 }}>
+                                                    <p style={{ fontWeight: 500, margin: 0 }}>{c.pacientes?.nome || "—"}</p>
+                                                    {c.queixa_principal && (
+                                                        <p className="text75" style={{ margin: '2px 0 0', fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={c.queixa_principal}>
+                                                            {c.queixa_principal}
+                                                        </p>
                                                     )}
                                                 </div>
+                                                <p className="text75">{c.tipo_atendimento || "—"}</p>
+                                                <p><StatusPill status={exibido} /></p>
+                                                <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
+                                                    {acoesDa(c)}
+                                                </div>
                                             </div>
-                                        ) : (
-                                            <div style={{ background: "var(--BackColor)", border: "1px dashed var(--LineColor)", borderRadius: "var(--radius-md)", padding: "0.75rem 1.25rem" }}>
-                                                <p style={{ margin: 0, fontSize: "13px", color: "var(--TextColor75)", fontStyle: "italic" }}>Disponível</p>
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                    )}
+
+                    {/* SALA DE ESPERA (só os pacientes dele) */}
+                    {mostrarEspera && (
+                    <div className="camp-clinic agenda-card">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+                                <Users size={20} strokeWidth={2} style={{ color: 'var(--PrimaryColorsTheme)' }} />
+                                <h2 style={{ margin: '0', color: 'var(--PrimaryColorsTheme)' }}>Sala de Espera</h2>
+                            </div>
+                            <span style={{ background: 'var(--PrimaryColorsBack)', color: 'var(--PrimaryColorsTheme)', padding: '2px 10px', borderRadius: '999px', fontWeight: 700, fontSize: '13px' }}>{salaDeEspera.length}</span>
                         </div>
+
+                        {carregando ? (
+                            <BlocoCarregando />
+                        ) : salaDeEspera.length === 0 ? (
+                            <p className="text75" style={{ textAlign: 'center', padding: '2rem 0' }}>
+                                Nenhum paciente seu aguardando no momento.
+                            </p>
+                        ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                                {salaDeEspera.map(c => {
+                                    const atendendo = c.status === "Em Atendimento";
+                                    const posicao = aguardando.indexOf(c) + 1;
+                                    const ocupado = atualizandoId === c.id;
+                                    return (
+                                    <div key={c.id} style={{
+                                        background: atendendo ? 'var(--PrimaryColorsBack)' : 'white',
+                                        border: atendendo ? '1px solid var(--PrimaryColorsTheme)' : '1px solid var(--LineColor)',
+                                        borderLeft: atendendo ? '4px solid var(--PrimaryColorsTheme)' : '1px solid var(--LineColor)',
+                                        borderRadius: '12px', padding: '1rem 1.25rem', boxShadow: 'var(--shadow-sm)',
+                                    }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                                            <p style={{ fontWeight: 700, margin: 0, color: 'var(--TextColor)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                {!atendendo && (
+                                                    <span title={`${posicao}º da fila`} style={{ minWidth: '24px', height: '24px', borderRadius: '999px', background: 'var(--BackColor)', color: 'var(--TextColor75)', fontSize: '12px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                                                        {posicao}º
+                                                    </span>
+                                                )}
+                                                {c.pacientes?.nome || "—"}
+                                            </p>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--PrimaryColorsTheme)', fontWeight: 700, fontSize: '13px', whiteSpace: 'nowrap' }}>
+                                                <Clock size={14} strokeWidth={2.2} /> {c.data_agendada?.slice(11, 16) || "—"}
+                                            </span>
+                                        </div>
+                                        <p className="text75" style={{ margin: '6px 0 0', fontSize: '13px' }}>
+                                            {[c.tipo_atendimento || "Atendimento", c.queixa_principal].filter(Boolean).join(" · ")}
+                                        </p>
+                                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '10px', flexWrap: 'wrap' }}>
+                                            <button type="button" onClick={() => abrirProntuario(c)}
+                                                style={{ ...estiloBotaoCartao, background: 'var(--ThemeColor)', color: 'var(--TextColor)', border: '1px solid var(--LineColor)' }}>
+                                                <FileText size={14} strokeWidth={2.2} /> Prontuário
+                                            </button>
+                                            {atendendo ? (
+                                                <button type="button" onClick={() => abrirEncerrar(c)} disabled={ocupado}
+                                                    style={{ ...estiloBotaoCartao, background: 'var(--SuccessText)', color: '#FFFFFF', border: '1px solid var(--SuccessText)' }}>
+                                                    <CircleCheckBig size={14} strokeWidth={2.2} /> Encerrar
+                                                </button>
+                                            ) : (
+                                                <button type="button" onClick={() => chamarPaciente(c)} disabled={ocupado}
+                                                    style={{ ...estiloBotaoCartao, background: 'var(--PrimaryColorsTheme)', color: '#FFFFFF', border: '1px solid var(--PrimaryColorsTheme)' }}>
+                                                    <Stethoscope size={14} strokeWidth={2.2} /> {ocupado ? "Chamando..." : "Chamar"}
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
                     )}
                 </div>
             </main>
